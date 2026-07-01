@@ -1,4 +1,5 @@
 use log::warn;
+use sha2::Digest;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 
@@ -6,6 +7,7 @@ pub struct UpdateState {
     pub has_update: bool,
     pub new_version: String,
     pub download_url: String,
+    pub sha256_url: String,
     pub skipped: bool,
     pub in_progress: bool,
     pub status: String,
@@ -54,6 +56,7 @@ pub fn init_state() -> Arc<Mutex<UpdateState>> {
             has_update: false,
             new_version: String::new(),
             download_url: String::new(),
+            sha256_url: String::new(),
             skipped: false,
             in_progress: false,
             status: String::new(),
@@ -86,14 +89,17 @@ pub fn check_for_updates() {
         };
 
         let clean_tag = release.tag_name.trim_start_matches('v');
-        let current_version = "2.4.4";
+        let current_version = env!("CARGO_PKG_VERSION");
 
         if is_version_newer(clean_tag, current_version) {
-            if let Some(asset) = release.assets.iter().find(|a| a.name == "nztool_oar.exe") {
+            let exe_asset = release.assets.iter().find(|a| a.name == "nztool_oar.exe");
+            let sha_asset = release.assets.iter().find(|a| a.name == "nztool_oar.exe.sha256");
+            if let Some(exe) = exe_asset {
                 if let Ok(mut s) = state.lock() {
                     s.has_update = true;
                     s.new_version = release.tag_name.clone();
-                    s.download_url = asset.browser_download_url.clone();
+                    s.download_url = exe.browser_download_url.clone();
+                    s.sha256_url = sha_asset.map(|a| a.browser_download_url.clone()).unwrap_or_default();
                     s.status = format!("New version {} is available!", release.tag_name);
                     s.body = release.body.clone();
                 }
@@ -105,12 +111,38 @@ pub fn check_for_updates() {
 pub fn start_update() {
     let state = init_state();
     thread::spawn(move || {
-        let download_url = {
+        let (download_url, sha256_url) = {
             let mut s = state.lock().unwrap();
             s.in_progress = true;
             s.status = "Downloading update...".to_string();
-            s.download_url.clone()
+            (s.download_url.clone(), s.sha256_url.clone())
         };
+
+        let mut expected_hash = String::new();
+        if !sha256_url.is_empty() {
+            match ureq::get(&sha256_url).call() {
+                Ok(r) => {
+                    if let Ok(text) = r.into_string() {
+                        if let Some(hash) = text.split_whitespace().next() {
+                            expected_hash = hash.trim().to_lowercase();
+                        }
+                    }
+                }
+                Err(e) => {
+                    let mut s = state.lock().unwrap();
+                    s.status = format!("Failed to download checksum: {:?}", e);
+                    s.in_progress = false;
+                    return;
+                }
+            }
+        }
+
+        if expected_hash.is_empty() {
+            let mut s = state.lock().unwrap();
+            s.status = "Missing or invalid update checksum".to_string();
+            s.in_progress = false;
+            return;
+        }
 
         let response = match ureq::get(&download_url).call() {
             Ok(r) => r,
@@ -127,6 +159,17 @@ pub fn start_update() {
         if let Err(e) = response.into_reader().read_to_end(&mut bytes) {
             let mut s = state.lock().unwrap();
             s.status = format!("Failed to read data: {:?}", e);
+            s.in_progress = false;
+            return;
+        }
+
+        let mut hasher = sha2::Sha256::new();
+        sha2::Digest::update(&mut hasher, &bytes);
+        let calculated_hash = format!("{:x}", hasher.finalize());
+
+        if calculated_hash != expected_hash {
+            let mut s = state.lock().unwrap();
+            s.status = "Integrity check failed: checksum mismatch".to_string();
             s.in_progress = false;
             return;
         }

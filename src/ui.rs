@@ -37,6 +37,18 @@ impl KeyBindApp {
             prev_mouse5: false,
         }
     }
+
+    fn snapshot_modifiers(&mut self) {
+        unsafe {
+            self.prev_ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) & 0x8000u16 as i16) != 0;
+            self.prev_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) & 0x8000u16 as i16) != 0;
+            self.prev_alt = (GetAsyncKeyState(VK_MENU.0 as i32) & 0x8000u16 as i16) != 0;
+            self.prev_capslock = (GetAsyncKeyState(VK_CAPITAL.0 as i32) & 0x8000u16 as i16) != 0;
+            self.prev_mouse_mid = (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
+            self.prev_mouse4 = (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
+            self.prev_mouse5 = (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
+        }
+    }
 }
 
 impl Drop for KeyBindApp {
@@ -187,7 +199,8 @@ impl eframe::App for KeyBindApp {
             }
         }
 
-        let Some(mut s) = safe_lock(&self.state) else {
+        let state_clone = self.state.clone();
+        let Some(mut s) = safe_lock(&state_clone) else {
             error!("Failed to lock state in UI update");
             return;
         };
@@ -272,7 +285,7 @@ impl eframe::App for KeyBindApp {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                let title = "Nztool OAR v2.4.4";
+                let title = format!("Nztool OAR v{}", env!("CARGO_PKG_VERSION"));
                 ui.vertical_centered(|ui| {
                     ui.heading(title);
                     if InputState.are_all_macros_disabled() {
@@ -300,9 +313,10 @@ impl eframe::App for KeyBindApp {
                                 "Select Key".into()
                             };
 
-                            if ui.button(key_text).clicked() {
-                                s.features[i].selecting = true;
-                            }
+                             if ui.button(key_text).clicked() {
+                                 s.features[i].selecting = true;
+                                 self.snapshot_modifiers();
+                             }
 
                             // 3. Reset Button
                             if ui.button("Reset").clicked() {
@@ -633,18 +647,21 @@ impl eframe::App for KeyBindApp {
                             egui::TextEdit::singleline(&mut s.preset_name_input)
                                 .desired_width(120.0),
                         );
-                        if ui.button("Create").clicked() {
-                            let name = s.preset_name_input.trim().to_string();
-                            if !name.is_empty() {
-                                if let Err(e) = s.save_preset(&name) {
-                                    error!("Failed to save preset: {}", e);
-                                } else {
-                                    s.selected_preset = name;
-                                    s.preset_name_input = String::new();
-                                    s.refresh_presets();
-                                }
-                            }
-                        }
+                         if ui.button("Create").clicked() {
+                             let name = s.preset_name_input.trim().to_string();
+                             if !name.is_empty() {
+                                 match s.save_preset(&name) {
+                                     Ok(clean_name) => {
+                                         s.selected_preset = clean_name;
+                                         s.preset_name_input = String::new();
+                                         s.refresh_presets();
+                                     }
+                                     Err(e) => {
+                                         error!("Failed to save preset: {}", e);
+                                     }
+                                 }
+                             }
+                         }
                     });
 
                     ui.add_space(10.0);

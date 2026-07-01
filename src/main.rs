@@ -45,7 +45,7 @@ fn main() -> eframe::Result<()> {
     hooks::start_hotkey_listener(state.clone(), InputState);
 
     eframe::run_native(
-        "nztool oar - v2.4.4",
+        &format!("nztool oar - v{}", env!("CARGO_PKG_VERSION")),
         options,
         Box::new(|_cc| Ok(Box::new(ui::KeyBindApp::new(state)))),
     )

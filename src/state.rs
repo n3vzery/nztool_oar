@@ -370,6 +370,18 @@ pub fn get_presets_dir() -> std::path::PathBuf {
         .join("presets")
 }
 
+pub fn sanitize_preset_name(name: &str) -> Option<String> {
+    let cleaned: String = name.chars()
+        .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
+        .collect();
+    let cleaned = cleaned.trim().to_string();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 impl AppState {
     pub fn save_config(&self) -> Result<(), Box<dyn std::error::Error>> {
         let config_path = get_config_path();
@@ -467,10 +479,11 @@ impl AppState {
         self.presets = list;
     }
 
-    pub fn save_preset(&self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn save_preset(&self, name: &str) -> Result<String, Box<dyn std::error::Error>> {
+        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
         let presets_dir = get_presets_dir();
         std::fs::create_dir_all(&presets_dir)?;
-        let path = presets_dir.join(format!("{}.json", name));
+        let path = presets_dir.join(format!("{}.json", clean_name));
         let features: Vec<SerializableFeature> = self
             .features
             .iter()
@@ -503,12 +516,13 @@ impl AppState {
 
         let json = serde_json::to_string_pretty(&config)?;
         std::fs::write(&path, json)?;
-        Ok(())
+        Ok(clean_name)
     }
 
     pub fn load_preset(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
         let presets_dir = get_presets_dir();
-        let path = presets_dir.join(format!("{}.json", name));
+        let path = presets_dir.join(format!("{}.json", clean_name));
         if !path.exists() {
             return Err("Preset file does not exist".into());
         }
@@ -542,8 +556,9 @@ impl AppState {
     }
 
     pub fn delete_preset(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
         let presets_dir = get_presets_dir();
-        let path = presets_dir.join(format!("{}.json", name));
+        let path = presets_dir.join(format!("{}.json", clean_name));
         if path.exists() {
             std::fs::remove_file(&path)?;
         }
@@ -666,25 +681,25 @@ impl AppState {
                     selecting: false,
                 },
             ],
-            monitor_id: "1".into(),
+            monitor_id: String::new(),
             x_offset: 0,
             y_offset: 0,
             width: 0,
             height: 0,
             shift_held: false,
-            auto_clicker_delay: 6,
+            auto_clicker_delay: 0,
             auto_clicker_method: ClickMethod::default(),
-            auto_clicker_click_count: 1,
+            auto_clicker_click_count: 0,
             auto_clicker_mode: AutoClickerMode::default(),
             auto_clicker_key: ConfigKey::KeyE,
             position_x: 0,
             position_y: 0,
-            tips_skip_y_offset: 830,
-            restart_y_offset: 486,
-            hacking_y_offset: -140,
-            hacking2_y_offset: -140,
-            hacking_esc_y_offset: -140,
-            gun_tool_digit: 1,
+            tips_skip_y_offset: 0,
+            restart_y_offset: 0,
+            hacking_y_offset: 0,
+            hacking2_y_offset: 0,
+            hacking_esc_y_offset: 0,
+            gun_tool_digit: 0,
             dev_mode: false,
             presets: Vec::new(),
             selected_preset: String::new(),
@@ -692,8 +707,7 @@ impl AppState {
             double_click_button: DoubleClickButton::Left,
             trust_mode: true,
         };
-        state.update_screen_position();
-        state.refresh_presets();
+        state.reset_to_defaults();
         if let Err(e) = state.load_config() {
             eprintln!("Failed to load config: {}", e);
         }
@@ -767,6 +781,7 @@ impl AppState {
         self.restart_y_offset = 486;
         self.hacking_y_offset = -140;
         self.hacking2_y_offset = -140;
+        self.hacking_esc_y_offset = -140;
         self.gun_tool_digit = 1;
         self.dev_mode = false;
         self.selected_preset = String::new();
