@@ -371,7 +371,8 @@ pub fn get_presets_dir() -> std::path::PathBuf {
 }
 
 pub fn sanitize_preset_name(name: &str) -> Option<String> {
-    let cleaned: String = name.chars()
+    let cleaned: String = name
+        .chars()
         .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
         .collect();
     let cleaned = cleaned.trim().to_string();
@@ -455,7 +456,9 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
-        GLOBAL_STATE.trust_mode.store(self.trust_mode, Ordering::SeqCst);
+        GLOBAL_STATE
+            .trust_mode
+            .store(self.trust_mode, Ordering::SeqCst);
         Ok(())
     }
 
@@ -469,7 +472,16 @@ impl AppState {
                     let path = entry.path();
                     if path.is_file() && path.extension().map_or(false, |ext| ext == "json") {
                         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                            list.push(stem.to_string());
+                            if let Some(clean_name) = sanitize_preset_name(stem) {
+                                if clean_name != stem {
+                                    let new_path =
+                                        path.with_file_name(format!("{}.json", clean_name));
+                                    let _ = std::fs::rename(&path, &new_path);
+                                    list.push(clean_name);
+                                } else {
+                                    list.push(stem.to_string());
+                                }
+                            }
                         }
                     }
                 }
@@ -550,7 +562,9 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
-        GLOBAL_STATE.trust_mode.store(self.trust_mode, Ordering::SeqCst);
+        GLOBAL_STATE
+            .trust_mode
+            .store(self.trust_mode, Ordering::SeqCst);
         let _ = self.save_config();
         Ok(())
     }

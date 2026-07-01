@@ -37,18 +37,6 @@ impl KeyBindApp {
             prev_mouse5: false,
         }
     }
-
-    fn snapshot_modifiers(&mut self) {
-        unsafe {
-            self.prev_ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) & 0x8000u16 as i16) != 0;
-            self.prev_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) & 0x8000u16 as i16) != 0;
-            self.prev_alt = (GetAsyncKeyState(VK_MENU.0 as i32) & 0x8000u16 as i16) != 0;
-            self.prev_capslock = (GetAsyncKeyState(VK_CAPITAL.0 as i32) & 0x8000u16 as i16) != 0;
-            self.prev_mouse_mid = (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
-            self.prev_mouse4 = (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
-            self.prev_mouse5 = (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
-        }
-    }
 }
 
 impl Drop for KeyBindApp {
@@ -199,8 +187,7 @@ impl eframe::App for KeyBindApp {
             }
         }
 
-        let state_clone = self.state.clone();
-        let Some(mut s) = safe_lock(&state_clone) else {
+        let Some(mut s) = safe_lock(&self.state) else {
             error!("Failed to lock state in UI update");
             return;
         };
@@ -313,10 +300,29 @@ impl eframe::App for KeyBindApp {
                                 "Select Key".into()
                             };
 
-                             if ui.button(key_text).clicked() {
-                                 s.features[i].selecting = true;
-                                 self.snapshot_modifiers();
-                             }
+                            if ui.button(key_text).clicked() {
+                                s.features[i].selecting = true;
+                                unsafe {
+                                    self.prev_ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32)
+                                        & 0x8000u16 as i16)
+                                        != 0;
+                                    self.prev_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32)
+                                        & 0x8000u16 as i16)
+                                        != 0;
+                                    self.prev_alt = (GetAsyncKeyState(VK_MENU.0 as i32)
+                                        & 0x8000u16 as i16)
+                                        != 0;
+                                    self.prev_capslock = (GetAsyncKeyState(VK_CAPITAL.0 as i32)
+                                        & 0x8000u16 as i16)
+                                        != 0;
+                                    self.prev_mouse_mid =
+                                        (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
+                                    self.prev_mouse4 =
+                                        (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
+                                    self.prev_mouse5 =
+                                        (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
+                                }
+                            }
 
                             // 3. Reset Button
                             if ui.button("Reset").clicked() {
@@ -647,21 +653,21 @@ impl eframe::App for KeyBindApp {
                             egui::TextEdit::singleline(&mut s.preset_name_input)
                                 .desired_width(120.0),
                         );
-                         if ui.button("Create").clicked() {
-                             let name = s.preset_name_input.trim().to_string();
-                             if !name.is_empty() {
-                                 match s.save_preset(&name) {
-                                     Ok(clean_name) => {
-                                         s.selected_preset = clean_name;
-                                         s.preset_name_input = String::new();
-                                         s.refresh_presets();
-                                     }
-                                     Err(e) => {
-                                         error!("Failed to save preset: {}", e);
-                                     }
-                                 }
-                             }
-                         }
+                        if ui.button("Create").clicked() {
+                            let name = s.preset_name_input.trim().to_string();
+                            if !name.is_empty() {
+                                match s.save_preset(&name) {
+                                    Ok(clean_name) => {
+                                        s.selected_preset = clean_name;
+                                        s.preset_name_input = String::new();
+                                        s.refresh_presets();
+                                    }
+                                    Err(e) => {
+                                        error!("Failed to save preset: {}", e);
+                                    }
+                                }
+                            }
+                        }
                     });
 
                     ui.add_space(10.0);
@@ -741,9 +747,13 @@ fn render_markdown(ui: &mut egui::Ui, text: &str) {
             if let Some(header) = line.strip_prefix("# ") {
                 ui.heading(header);
             } else if let Some(header) = line.strip_prefix("## ") {
-                ui.add(egui::Label::new(egui::RichText::new(header).strong().size(16.0)));
+                ui.add(egui::Label::new(
+                    egui::RichText::new(header).strong().size(16.0),
+                ));
             } else if let Some(header) = line.strip_prefix("### ") {
-                ui.add(egui::Label::new(egui::RichText::new(header).strong().size(14.0)));
+                ui.add(egui::Label::new(
+                    egui::RichText::new(header).strong().size(14.0),
+                ));
             } else {
                 let (is_bullet, content) = if let Some(bullet) = line.strip_prefix("* ") {
                     (true, bullet)
@@ -767,12 +777,12 @@ fn render_markdown(ui: &mut egui::Ui, text: &str) {
 fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        
+
         let mut current = text;
         while !current.is_empty() {
             let next_bold = current.find("**");
             let next_code = current.find('`');
-            
+
             match (next_bold, next_code) {
                 (Some(b_idx), Some(c_idx)) => {
                     if b_idx < c_idx {
@@ -796,7 +806,9 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                             ui.add(egui::Label::new(
                                 egui::RichText::new(&remaining[..end_code])
                                     .code()
-                                    .background_color(egui::Color32::from_rgba_unmultiplied(128, 128, 128, 30))
+                                    .background_color(egui::Color32::from_rgba_unmultiplied(
+                                        128, 128, 128, 30,
+                                    )),
                             ));
                             current = &remaining[end_code + 1..];
                         } else {
@@ -827,7 +839,9 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                         ui.add(egui::Label::new(
                             egui::RichText::new(&remaining[..end_code])
                                 .code()
-                                .background_color(egui::Color32::from_rgba_unmultiplied(128, 128, 128, 30))
+                                .background_color(egui::Color32::from_rgba_unmultiplied(
+                                    128, 128, 128, 30,
+                                )),
                         ));
                         current = &remaining[end_code + 1..];
                     } else {

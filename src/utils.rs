@@ -30,7 +30,7 @@ impl log::Log for SimpleLogger {
             )
         };
         let line = format!("{} - {} - {}\n", time_str, record.level(), record.args());
-        
+
         if let Ok(mut guard) = self.file.lock() {
             if let Some(f) = guard.as_mut() {
                 let _ = f.write_all(line.as_bytes());

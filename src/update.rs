@@ -51,18 +51,20 @@ pub fn is_version_newer(new: &str, current: &str) -> bool {
 }
 
 pub fn init_state() -> Arc<Mutex<UpdateState>> {
-    UPDATE_STATE.get_or_init(|| {
-        Arc::new(Mutex::new(UpdateState {
-            has_update: false,
-            new_version: String::new(),
-            download_url: String::new(),
-            sha256_url: String::new(),
-            skipped: false,
-            in_progress: false,
-            status: String::new(),
-            body: None,
-        }))
-    }).clone()
+    UPDATE_STATE
+        .get_or_init(|| {
+            Arc::new(Mutex::new(UpdateState {
+                has_update: false,
+                new_version: String::new(),
+                download_url: String::new(),
+                sha256_url: String::new(),
+                skipped: false,
+                in_progress: false,
+                status: String::new(),
+                body: None,
+            }))
+        })
+        .clone()
 }
 
 pub fn check_for_updates() {
@@ -93,13 +95,18 @@ pub fn check_for_updates() {
 
         if is_version_newer(clean_tag, current_version) {
             let exe_asset = release.assets.iter().find(|a| a.name == "nztool_oar.exe");
-            let sha_asset = release.assets.iter().find(|a| a.name == "nztool_oar.exe.sha256");
+            let sha_asset = release
+                .assets
+                .iter()
+                .find(|a| a.name == "nztool_oar.exe.sha256");
             if let Some(exe) = exe_asset {
                 if let Ok(mut s) = state.lock() {
                     s.has_update = true;
                     s.new_version = release.tag_name.clone();
                     s.download_url = exe.browser_download_url.clone();
-                    s.sha256_url = sha_asset.map(|a| a.browser_download_url.clone()).unwrap_or_default();
+                    s.sha256_url = sha_asset
+                        .map(|a| a.browser_download_url.clone())
+                        .unwrap_or_default();
                     s.status = format!("New version {} is available!", release.tag_name);
                     s.body = release.body.clone();
                 }
