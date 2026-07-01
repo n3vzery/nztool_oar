@@ -64,7 +64,7 @@ pub const RESTART_SETTLE_DELAY_MS: u64 = 10;
 pub const NO_FALL_DAMAGE_DELAY_MS: u64 = 7;
 pub const QUICK_EXIT_DELAY_MS: u64 = 15;
 pub const BHOP_TAP_INTERVAL_MS: u64 = 3;
-pub const POLL_INTERVAL_MS: u64 = 5;
+pub const POLL_INTERVAL_MS: u64 = 1;
 pub const AUTO_CLICKER_MIN_DELAY_MS: u32 = 0;
 pub const AUTO_CLICKER_MAX_DELAY_MS: u32 = 500;
 

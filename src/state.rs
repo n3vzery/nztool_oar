@@ -3,8 +3,9 @@ use crate::features::{
 };
 use log::{error, warn};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, RwLock};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::Threading::*;
@@ -29,10 +30,17 @@ pub struct GlobalInputState {
     pub click_debug_enabled: AtomicBool,
     pub all_macros_disabled: AtomicBool,
     pub trust_mode: AtomicBool,
+    pub feature_enabled: [AtomicBool; 32],
+    pub autoclicker_delay: AtomicU32,
+    pub autoclicker_postmessage: AtomicBool,
+    pub autoclicker_click_count: AtomicU32,
+    pub autoclicker_mode_keyboard: AtomicBool,
+    pub autoclicker_key_scancode: AtomicU32,
 }
 
 impl GlobalInputState {
     pub const fn new() -> Self {
+        const ATOMIC_FALSE: AtomicBool = AtomicBool::new(false);
         Self {
             lmb_down: AtomicBool::new(false),
             space_down: AtomicBool::new(false),
@@ -51,11 +59,28 @@ impl GlobalInputState {
             click_debug_enabled: AtomicBool::new(false),
             all_macros_disabled: AtomicBool::new(false),
             trust_mode: AtomicBool::new(true),
+            feature_enabled: [
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+                ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE, ATOMIC_FALSE,
+            ],
+            autoclicker_delay: AtomicU32::new(6),
+            autoclicker_postmessage: AtomicBool::new(false),
+            autoclicker_click_count: AtomicU32::new(1),
+            autoclicker_mode_keyboard: AtomicBool::new(false),
+            autoclicker_key_scancode: AtomicU32::new(0x12),
         }
     }
 }
 
 pub static GLOBAL_STATE: GlobalInputState = GlobalInputState::new();
+pub static BIND_TABLE: std::sync::LazyLock<RwLock<HashMap<BindKey, FeatureId>>> =
+    std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[derive(Clone)]
 pub struct InputState;
@@ -421,6 +446,7 @@ impl AppState {
 
         let json = serde_json::to_string_pretty(&config)?;
         std::fs::write(&config_path, json)?;
+        self.synchronize_global_tables();
         Ok(())
     }
 
@@ -430,6 +456,7 @@ impl AppState {
             std::fs::create_dir_all(parent)?;
         }
         if !config_path.exists() {
+            self.synchronize_global_tables();
             return Ok(());
         }
         let json = std::fs::read_to_string(&config_path)?;
@@ -459,6 +486,7 @@ impl AppState {
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
+        self.synchronize_global_tables();
         Ok(())
     }
 
@@ -806,5 +834,45 @@ impl AppState {
         GLOBAL_STATE.trust_mode.store(true, Ordering::SeqCst);
         self.update_screen_position();
         self.refresh_presets();
+        self.synchronize_global_tables();
+    }
+
+    pub fn synchronize_global_tables(&self) {
+        for feature in &self.features {
+            let id = feature.id as usize;
+            if id < 32 {
+                GLOBAL_STATE.feature_enabled[id].store(feature.enabled, Ordering::SeqCst);
+            }
+        }
+
+        if let Ok(mut table) = BIND_TABLE.write() {
+            table.clear();
+            for feature in &self.features {
+                if let Some(key) = feature.bind_key {
+                    table.insert(key, feature.id);
+                }
+            }
+        }
+
+        GLOBAL_STATE
+            .autoclicker_delay
+            .store(self.auto_clicker_delay, Ordering::SeqCst);
+        GLOBAL_STATE.autoclicker_postmessage.store(
+            matches!(self.auto_clicker_method, ClickMethod::PostMessage),
+            Ordering::SeqCst,
+        );
+        GLOBAL_STATE
+            .autoclicker_click_count
+            .store(self.auto_clicker_click_count, Ordering::SeqCst);
+        GLOBAL_STATE.autoclicker_mode_keyboard.store(
+            matches!(self.auto_clicker_mode, AutoClickerMode::Keyboard),
+            Ordering::SeqCst,
+        );
+
+        let rdev_k = self.auto_clicker_key.to_rdev();
+        let scancode = crate::worker::rdev_key_to_scancode(rdev_k).unwrap_or(0x12);
+        GLOBAL_STATE
+            .autoclicker_key_scancode
+            .store(scancode as u32, Ordering::SeqCst);
     }
 }

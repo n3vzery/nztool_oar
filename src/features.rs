@@ -88,7 +88,7 @@ pub fn string_to_key(s: &str) -> Option<Key> {
     normalized.parse::<ConfigKey>().ok().map(|k| k.to_rdev())
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum BindKey {
     Keyboard(Key),
     MouseMiddle,
