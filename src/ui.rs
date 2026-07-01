@@ -13,6 +13,48 @@ use windows::Win32::System::Console::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+// Logical grouping of features for display purposes only.
+// Order here is what the user sees; matching to saved config is always
+// done by FeatureId, so reordering this list never breaks existing configs.
+const FEATURE_GROUPS: &[(&str, &[FeatureId])] = &[
+    (
+        "Hacking Device",
+        &[
+            FeatureId::HackingClickMtd,
+            FeatureId::HackingJumpMtd,
+            FeatureId::HackingEscMtd,
+        ],
+    ),
+    (
+        "Menu / Navigation",
+        &[
+            FeatureId::TipsSkip,
+            FeatureId::Restart,
+            FeatureId::QuickExit,
+        ],
+    ),
+    (
+        "Clicking & Item Macros",
+        &[
+            FeatureId::AutoClicker,
+            FeatureId::DoubleClick,
+            FeatureId::KeepItemClicker,
+            FeatureId::HoldItemBug,
+            FeatureId::FastLoadout,
+            FeatureId::GangstaGrip,
+        ],
+    ),
+    (
+        "Movement",
+        &[
+            FeatureId::Bhop,
+            FeatureId::NoFallDamage,
+            FeatureId::ShiftToggle,
+        ],
+    ),
+    ("System", &[FeatureId::ToggleAllMacros]),
+];
+
 pub struct KeyBindApp {
     pub state: Arc<Mutex<AppState>>,
     pub prev_ctrl: bool,
@@ -283,112 +325,138 @@ impl eframe::App for KeyBindApp {
                 ui.separator();
                 ui.add_space(10.0);
 
-                egui::Grid::new("features_grid")
-                    .num_columns(4)
-                    .spacing([20.0, 8.0])
-                    .show(ui, |ui| {
-                        for i in 0..s.features.len() {
-                            // 1. Feature Name
-                            ui.label(format!("{}:", s.features[i].name));
+                for (group_name, group_ids) in FEATURE_GROUPS {
+                    ui.add_space(6.0);
+                    ui.group(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.vertical(|ui| {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(120, 160, 220),
+                                egui::RichText::new(*group_name).strong(),
+                            );
+                            ui.add_space(4.0);
+                            egui::Grid::new(format!("grid_{}", group_name))
+                                .num_columns(4)
+                                .spacing([15.0, 8.0])
+                                .show(ui, |ui| {
+                                    for &feature_id in *group_ids {
+                                        let Some(i) =
+                                            s.features.iter().position(|f| f.id == feature_id)
+                                        else {
+                                            continue;
+                                        };
 
-                            // 2. Select Key Button
-                            let key_text = if s.features[i].selecting {
-                                "Waiting...".into()
-                            } else if let Some(k) = s.features[i].bind_key {
-                                k.to_string()
-                            } else {
-                                "Select Key".into()
-                            };
+                                        // 1. Feature Name
+                                        ui.label(format!("{}:", s.features[i].name));
 
-                            if ui.button(key_text).clicked() {
-                                s.features[i].selecting = true;
-                                unsafe {
-                                    self.prev_ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32)
-                                        & 0x8000u16 as i16)
-                                        != 0;
-                                    self.prev_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32)
-                                        & 0x8000u16 as i16)
-                                        != 0;
-                                    self.prev_alt = (GetAsyncKeyState(VK_MENU.0 as i32)
-                                        & 0x8000u16 as i16)
-                                        != 0;
-                                    self.prev_capslock = (GetAsyncKeyState(VK_CAPITAL.0 as i32)
-                                        & 0x8000u16 as i16)
-                                        != 0;
-                                    self.prev_mouse_mid =
-                                        (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
-                                    self.prev_mouse4 =
-                                        (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
-                                    self.prev_mouse5 =
-                                        (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
-                                }
-                            }
+                                        // 2. Select Key Button
+                                        let key_text = if s.features[i].selecting {
+                                            "Waiting...".into()
+                                        } else if let Some(k) = s.features[i].bind_key {
+                                            k.to_string()
+                                        } else {
+                                            "Select Key".into()
+                                        };
 
-                            // 3. Reset Button
-                            if ui.button("Reset").clicked() {
-                                if s.features[i].id == FeatureId::ShiftToggle {
-                                    s.release_shift();
-                                }
-                                if s.features[i].id == FeatureId::KeepItemClicker {
-                                    InputState.set_lmb_hold_active(false);
-                                    crate::worker::send_mouse_hold(false);
-                                }
-                                s.features[i].bind_key = None;
-                                s.features[i].enabled = false;
-                                s.features[i].selecting = false;
-                                let _ = s.save_config();
-                            }
+                                        if ui.button(key_text).clicked() {
+                                            s.features[i].selecting = true;
+                                            unsafe {
+                                                self.prev_ctrl =
+                                                    (GetAsyncKeyState(VK_CONTROL.0 as i32)
+                                                        & 0x8000u16 as i16)
+                                                        != 0;
+                                                self.prev_shift =
+                                                    (GetAsyncKeyState(VK_SHIFT.0 as i32)
+                                                        & 0x8000u16 as i16)
+                                                        != 0;
+                                                self.prev_alt =
+                                                    (GetAsyncKeyState(VK_MENU.0 as i32)
+                                                        & 0x8000u16 as i16)
+                                                        != 0;
+                                                self.prev_capslock =
+                                                    (GetAsyncKeyState(VK_CAPITAL.0 as i32)
+                                                        & 0x8000u16 as i16)
+                                                        != 0;
+                                                self.prev_mouse_mid = (GetAsyncKeyState(0x04)
+                                                    & 0x8000u16 as i16)
+                                                    != 0;
+                                                self.prev_mouse4 = (GetAsyncKeyState(0x05)
+                                                    & 0x8000u16 as i16)
+                                                    != 0;
+                                                self.prev_mouse5 = (GetAsyncKeyState(0x06)
+                                                    & 0x8000u16 as i16)
+                                                    != 0;
+                                            }
+                                        }
 
-                            let mut color = if s.features[i].enabled {
-                                egui::Color32::from_rgb(0, 150, 0)
-                            } else {
-                                egui::Color32::from_rgb(150, 0, 0)
-                            };
-                            if s.features[i].id == FeatureId::ShiftToggle
-                                && s.shift_held
-                                && s.features[i].enabled
-                            {
-                                color = egui::Color32::BLUE;
-                            }
-                            if s.features[i].id == FeatureId::KeepItemClicker
-                                && InputState.is_lmb_hold_active()
-                                && s.features[i].enabled
-                            {
-                                color = egui::Color32::BLUE;
-                            }
-                            if s.features[i].id == FeatureId::ToggleAllMacros
-                                && InputState.are_all_macros_disabled()
-                                && s.features[i].enabled
-                            {
-                                color = egui::Color32::BLUE;
-                            }
+                                        // 3. Reset Button
+                                        if ui.button("Reset").clicked() {
+                                            if s.features[i].id == FeatureId::ShiftToggle {
+                                                s.release_shift();
+                                            }
+                                            if s.features[i].id == FeatureId::KeepItemClicker {
+                                                InputState.set_lmb_hold_active(false);
+                                                crate::worker::send_mouse_hold(false);
+                                            }
+                                            s.features[i].bind_key = None;
+                                            s.features[i].enabled = false;
+                                            s.features[i].selecting = false;
+                                            let _ = s.save_config();
+                                        }
 
-                            if ui
-                                .add(egui::Button::new("Enable/Disable").fill(color))
-                                .clicked()
-                                && s.features[i].bind_key.is_some()
-                            {
-                                s.features[i].enabled = !s.features[i].enabled;
-                                if !s.features[i].enabled {
-                                    if s.features[i].id == FeatureId::ShiftToggle {
-                                        s.release_shift();
+                                        let mut color = if s.features[i].enabled {
+                                            egui::Color32::from_rgb(0, 150, 0)
+                                        } else {
+                                            egui::Color32::from_rgb(150, 0, 0)
+                                        };
+                                        if s.features[i].id == FeatureId::ShiftToggle
+                                            && s.shift_held
+                                            && s.features[i].enabled
+                                        {
+                                            color = egui::Color32::BLUE;
+                                        }
+                                        if s.features[i].id == FeatureId::KeepItemClicker
+                                            && InputState.is_lmb_hold_active()
+                                            && s.features[i].enabled
+                                        {
+                                            color = egui::Color32::BLUE;
+                                        }
+                                        if s.features[i].id == FeatureId::ToggleAllMacros
+                                            && InputState.are_all_macros_disabled()
+                                            && s.features[i].enabled
+                                        {
+                                            color = egui::Color32::BLUE;
+                                        }
+
+                                        if ui
+                                            .add(egui::Button::new("Enable/Disable").fill(color))
+                                            .clicked()
+                                            && s.features[i].bind_key.is_some()
+                                        {
+                                            s.features[i].enabled = !s.features[i].enabled;
+                                            if !s.features[i].enabled {
+                                                if s.features[i].id == FeatureId::ShiftToggle {
+                                                    s.release_shift();
+                                                }
+                                                if s.features[i].id == FeatureId::KeepItemClicker {
+                                                    InputState.set_lmb_hold_active(false);
+                                                    crate::worker::send_mouse_hold(false);
+                                                }
+                                                if s.features[i].id == FeatureId::ToggleAllMacros {
+                                                    GLOBAL_STATE
+                                                        .all_macros_disabled
+                                                        .store(false, Ordering::SeqCst);
+                                                }
+                                            }
+                                            let _ = s.save_config();
+                                        }
+
+                                        ui.end_row();
                                     }
-                                    if s.features[i].id == FeatureId::KeepItemClicker {
-                                        InputState.set_lmb_hold_active(false);
-                                        crate::worker::send_mouse_hold(false);
-                                    }
-                                    if s.features[i].id == FeatureId::ToggleAllMacros {
-                                        GLOBAL_STATE
-                                            .all_macros_disabled
-                                            .store(false, Ordering::SeqCst);
-                                    }
-                                }
-                                let _ = s.save_config();
-                            }
-
-                            ui.end_row(); // Move to the next row in the grid
-                        }
+                                });
+                        });
                     });
+                }
 
                 ui.add_space(10.0);
                 ui.separator();

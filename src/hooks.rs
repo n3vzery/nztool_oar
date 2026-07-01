@@ -1,7 +1,5 @@
 use crate::features::{BindKey, FeatureId};
-use crate::state::{
-    AppState, BIND_TABLE, GLOBAL_STATE, InputState, is_game_focused, safe_lock,
-};
+use crate::state::{AppState, BIND_TABLE, GLOBAL_STATE, InputState, is_game_focused, safe_lock};
 use crate::worker::{BHOP_TAP_INTERVAL_MS, POLL_INTERVAL_MS, Worker, WorkerMessage};
 use log::{error, info};
 use rdev::{Event, EventType, Key, grab};
@@ -49,7 +47,8 @@ pub unsafe extern "system" fn low_level_mouse_proc(
                     let is_bound = if is_game_focused() {
                         if let Ok(table) = BIND_TABLE.read() {
                             if let Some(&feature_id) = table.get(&bind_key) {
-                                GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst)
+                                GLOBAL_STATE.feature_enabled[feature_id as usize]
+                                    .load(Ordering::SeqCst)
                             } else {
                                 false
                             }
@@ -387,9 +386,11 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 if shift_down && !prev_shift {
                     let is_shift_toggle_bound_and_enabled = {
                         if let Ok(table) = BIND_TABLE.read() {
-                            if let Some(&feature_id) = table.get(&BindKey::Keyboard(Key::ShiftLeft)) {
+                            if let Some(&feature_id) = table.get(&BindKey::Keyboard(Key::ShiftLeft))
+                            {
                                 feature_id == FeatureId::ShiftToggle
-                                    && GLOBAL_STATE.feature_enabled[FeatureId::ShiftToggle as usize].load(Ordering::SeqCst)
+                                    && GLOBAL_STATE.feature_enabled[FeatureId::ShiftToggle as usize]
+                                        .load(Ordering::SeqCst)
                             } else {
                                 false
                             }
@@ -410,26 +411,32 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
 
     thread::spawn(move || {
         loop {
-            let enabled = GLOBAL_STATE.feature_enabled[FeatureId::AutoClicker as usize].load(Ordering::SeqCst);
+            let enabled = GLOBAL_STATE.feature_enabled[FeatureId::AutoClicker as usize]
+                .load(Ordering::SeqCst);
             let active = input_ac.is_autoclicker_active();
             let all_disabled = input_ac.are_all_macros_disabled();
 
             if active && enabled && is_game_focused() && !all_disabled {
                 if input_ac.is_lmb_down() {
-                    let mode_keyboard = GLOBAL_STATE.autoclicker_mode_keyboard.load(Ordering::SeqCst);
+                    let mode_keyboard = GLOBAL_STATE
+                        .autoclicker_mode_keyboard
+                        .load(Ordering::SeqCst);
                     if mode_keyboard {
-                        let scan = GLOBAL_STATE.autoclicker_key_scancode.load(Ordering::SeqCst) as u16;
+                        let scan =
+                            GLOBAL_STATE.autoclicker_key_scancode.load(Ordering::SeqCst) as u16;
                         crate::worker::send_key_tap(scan);
                     } else {
-                        let postmessage = GLOBAL_STATE.autoclicker_postmessage.load(Ordering::SeqCst);
+                        let postmessage =
+                            GLOBAL_STATE.autoclicker_postmessage.load(Ordering::SeqCst);
                         if postmessage {
-                            let click_count = GLOBAL_STATE.autoclicker_click_count.load(Ordering::SeqCst);
+                            let click_count =
+                                GLOBAL_STATE.autoclicker_click_count.load(Ordering::SeqCst);
                             crate::worker::send_mouse_click_postmessage(click_count);
                         } else {
                             crate::worker::send_mouse_click();
                         }
                     }
-                    
+
                     let delay_ms = GLOBAL_STATE.autoclicker_delay.load(Ordering::SeqCst);
                     if delay_ms > 0 {
                         thread::sleep(Duration::from_millis(delay_ms as u64));
@@ -450,7 +457,8 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
     thread::spawn(move || {
         let mut was_active_and_focused = false;
         loop {
-            let enabled = GLOBAL_STATE.feature_enabled[FeatureId::KeepItemClicker as usize].load(Ordering::SeqCst);
+            let enabled = GLOBAL_STATE.feature_enabled[FeatureId::KeepItemClicker as usize]
+                .load(Ordering::SeqCst);
 
             let active = input_lmb_hold.is_lmb_hold_active();
             let focused = is_game_focused();
@@ -582,7 +590,8 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 };
 
                 if let Some(feature_id) = matched_feature {
-                    let is_enabled = GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst);
+                    let is_enabled =
+                        GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst);
                     if is_enabled {
                         // Handle toggle features immediately without locking State
                         if feature_id == FeatureId::ToggleAllMacros {
@@ -631,13 +640,15 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                             match feature_id {
                                 FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
                                 FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage),
-                                FeatureId::HackingClickMtd => Some(WorkerMessage::HackingClickMtd {
-                                    x,
-                                    y,
-                                    w,
-                                    h,
-                                    offset_y: hack_y,
-                                }),
+                                FeatureId::HackingClickMtd => {
+                                    Some(WorkerMessage::HackingClickMtd {
+                                        x,
+                                        y,
+                                        w,
+                                        h,
+                                        offset_y: hack_y,
+                                    })
+                                }
                                 FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
                                     x,
                                     y,
