@@ -321,9 +321,6 @@ impl eframe::App for KeyBindApp {
                         ui.colored_label(egui::Color32::RED, "ALL MACROS DISABLED");
                     }
                 });
-                ui.add_space(5.0);
-                ui.separator();
-                ui.add_space(10.0);
 
                 for (group_name, group_ids) in FEATURE_GROUPS {
                     ui.add_space(6.0);
