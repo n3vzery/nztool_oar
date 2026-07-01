@@ -168,6 +168,17 @@ pub fn egui_to_rdev_key(key: egui::Key) -> Option<Key> {
         ArrowRight => Some(Key::RightArrow),
         ArrowUp => Some(Key::UpArrow),
         ArrowDown => Some(Key::DownArrow),
+        OpenBracket => Some(Key::LeftBracket),
+        CloseBracket => Some(Key::RightBracket),
+        Semicolon => Some(Key::SemiColon),
+        Comma => Some(Key::Comma),
+        Period => Some(Key::Dot),
+        Slash => Some(Key::Slash),
+        Backslash => Some(Key::BackSlash),
+        Minus => Some(Key::Minus),
+        Equals => Some(Key::Equal),
+        Backtick => Some(Key::BackQuote),
+        Quote => Some(Key::Quote),
         _ => None,
     }
 }
