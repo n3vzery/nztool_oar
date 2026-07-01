@@ -461,13 +461,18 @@ impl eframe::App for KeyBindApp {
                     // Auto Clicker Delay slider
                     ui.horizontal(|ui| {
                         ui.label("Auto Clicker Delay:");
-                        ui.add(
-                            egui::Slider::new(
-                                &mut s.auto_clicker_delay,
-                                AUTO_CLICKER_MIN_DELAY_MS..=AUTO_CLICKER_MAX_DELAY_MS,
+                        if ui
+                            .add(
+                                egui::Slider::new(
+                                    &mut s.auto_clicker_delay,
+                                    AUTO_CLICKER_MIN_DELAY_MS..=AUTO_CLICKER_MAX_DELAY_MS,
+                                )
+                                .text("ms"),
                             )
-                            .text("ms"),
-                        );
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
                     });
 
                     if s.auto_clicker_mode == AutoClickerMode::Mouse {
