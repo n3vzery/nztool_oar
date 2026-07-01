@@ -817,7 +817,7 @@ impl eframe::App for KeyBindApp {
 
                 ui.add_space(5.0);
                 let mut tm = s.trust_mode;
-                if ui.checkbox(&mut tm, "Trust Mode").changed() {
+                if ui.checkbox(&mut tm, "Only OAR Window").changed() {
                     s.trust_mode = tm;
                     GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
                     let _ = s.save_config();
