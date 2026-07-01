@@ -854,6 +854,26 @@ impl eframe::App for KeyBindApp {
                         }
                     }
                 }
+
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.style_mut().spacing.item_spacing.x = 4.0;
+                    let left_margin = (ui.available_width() - 58.0) / 2.0;
+                    if left_margin > 0.0 {
+                        ui.add_space(left_margin);
+                    }
+                    ui.label(
+                        egui::RichText::new("by")
+                            .color(ui.visuals().weak_text_color())
+                            .size(11.0),
+                    );
+                    ui.hyperlink_to(
+                        egui::RichText::new("n3vzery")
+                            .color(egui::Color32::from_rgb(120, 160, 220))
+                            .size(11.0),
+                        "https://github.com/n3vzery",
+                    );
+                });
             });
         });
     }
