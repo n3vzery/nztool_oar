@@ -462,7 +462,12 @@ impl eframe::App for KeyBindApp {
                 ui.separator();
                 ui.add_space(10.0);
                 egui::CollapsingHeader::new("Options").show(ui, |ui| {
-                    // Monitor ID
+                    // --- 1. Monitor & Window Coordinates ---
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 160, 220),
+                        egui::RichText::new("Monitor & Window").strong(),
+                    );
+
                     ui.horizontal(|ui| {
                         ui.label("Monitor ID:");
                         if ui.text_edit_singleline(&mut s.monitor_id).changed() {
@@ -471,15 +476,108 @@ impl eframe::App for KeyBindApp {
                         }
                     });
 
-                    // Monitor Pos (display only)
                     ui.label(format!(
                         "Monitor Pos: {}x{}, Size: {}x{}",
                         s.x_offset, s.y_offset, s.width, s.height
                     ));
 
-                    ui.add_space(5.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Window Center X:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.position_x).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                        ui.label("Y:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.position_y).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
 
-                    // Auto Clicker Mode selection
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    // --- 2. Hacking Device Offsets ---
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 160, 220),
+                        egui::RichText::new("Hacking Device Offsets").strong(),
+                    );
+
+                    ui.horizontal(|ui| {
+                        ui.label("Click Y Offset:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.hacking_y_offset).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label("Jump Y Offset:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.hacking2_y_offset).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label("Esc Y Offset:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.hacking_esc_y_offset).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    // --- 3. Menu & Navigation Offsets ---
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 160, 220),
+                        egui::RichText::new("Menu & Navigation Offsets").strong(),
+                    );
+
+                    ui.horizontal(|ui| {
+                        ui.label("Tips Skip Y Offset:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.tips_skip_y_offset).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label("Restart Y Offset:");
+                        if ui
+                            .add(egui::DragValue::new(&mut s.restart_y_offset).speed(1.0))
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    // --- 4. Clicking & Item Macros Settings ---
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 160, 220),
+                        egui::RichText::new("Spam & Click Macros").strong(),
+                    );
+
                     ui.horizontal(|ui| {
                         ui.label("Auto Clicker Mode:");
                         let mouse_selected = s.auto_clicker_mode == AutoClickerMode::Mouse;
@@ -571,12 +669,14 @@ impl eframe::App for KeyBindApp {
                         if s.auto_clicker_method == ClickMethod::PostMessage {
                             ui.horizontal(|ui| {
                                 ui.label("Clicks per trigger:");
-                                ui.add(
-                                    egui::DragValue::new(&mut s.auto_clicker_click_count)
-                                        .speed(1.0)
-                                        .range(1..=20),
-                                );
-                                if ui.button("Apply").clicked() {
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut s.auto_clicker_click_count)
+                                            .speed(1.0)
+                                            .range(1..=20),
+                                    )
+                                    .changed()
+                                {
                                     let _ = s.save_config();
                                 }
                             });
@@ -598,48 +698,6 @@ impl eframe::App for KeyBindApp {
                             s.double_click_button = DoubleClickButton::Right;
                             let _ = s.save_config();
                         }
-                    });
-
-                    ui.add_space(5.0);
-
-                    // Position X/Y with Save/Load/Clear
-                    ui.horizontal(|ui| {
-                        ui.label("Position X:");
-                        ui.add(egui::DragValue::new(&mut s.position_x).speed(1.0));
-                        ui.label("Position Y:");
-                        ui.add(egui::DragValue::new(&mut s.position_y).speed(1.0));
-                    });
-
-                    ui.add_space(5.0);
-
-                    // Y offset for Tips Skip
-                    ui.horizontal(|ui| {
-                        ui.label("Tips Skip Y Offset:");
-                        ui.add(egui::DragValue::new(&mut s.tips_skip_y_offset).speed(1.0));
-                    });
-
-                    // Y offset for Restart
-                    ui.horizontal(|ui| {
-                        ui.label("Restart Y Offset:");
-                        ui.add(egui::DragValue::new(&mut s.restart_y_offset).speed(1.0));
-                    });
-
-                    // Y offset for Hacking Device Click
-                    ui.horizontal(|ui| {
-                        ui.label("Hacking Click Y Offset:");
-                        ui.add(egui::DragValue::new(&mut s.hacking_y_offset).speed(1.0));
-                    });
-
-                    // Y offset for Hacking Device Jump
-                    ui.horizontal(|ui| {
-                        ui.label("Hacking Jump Y Offset:");
-                        ui.add(egui::DragValue::new(&mut s.hacking2_y_offset).speed(1.0));
-                    });
-
-                    // Y offset for Hacking Device Esc mtd
-                    ui.horizontal(|ui| {
-                        ui.label("Hacking Esc Y Offset:");
-                        ui.add(egui::DragValue::new(&mut s.hacking_esc_y_offset).speed(1.0));
                     });
 
                     ui.add_space(5.0);
@@ -673,105 +731,100 @@ impl eframe::App for KeyBindApp {
                             s.reset_to_defaults();
                         }
                     });
+                });
 
-                    ui.add_space(5.0);
-                    ui.separator();
-                    ui.label("Presets");
+                ui.add_space(5.0);
+                ui.separator();
+                ui.add_space(5.0);
+                ui.label("Presets");
 
-                    // Dropdown of existing presets
-                    ui.horizontal(|ui| {
-                        ui.label("Select Preset:");
-                        let mut selected = s.selected_preset.clone();
-                        let prev_selected = selected.clone();
+                ui.horizontal(|ui| {
+                    ui.label("Select Preset:");
+                    let mut selected = s.selected_preset.clone();
+                    let prev_selected = selected.clone();
 
-                        egui::ComboBox::from_id_salt("preset_select")
-                            .selected_text(if selected.is_empty() {
-                                "None".to_string()
-                            } else {
-                                selected.clone()
-                            })
-                            .show_ui(ui, |ui| {
-                                for preset in &s.presets {
-                                    ui.selectable_value(
-                                        &mut selected,
-                                        preset.clone(),
-                                        preset.clone(),
-                                    );
-                                }
-                            });
-
-                        if selected != prev_selected {
-                            s.selected_preset = selected.clone();
-                            // Load the preset automatically when selected
-                            if let Err(e) = s.load_preset(&selected) {
-                                error!("Failed to load preset: {}", e);
+                    egui::ComboBox::from_id_salt("preset_select")
+                        .selected_text(if selected.is_empty() {
+                            "None".to_string()
+                        } else {
+                            selected.clone()
+                        })
+                        .show_ui(ui, |ui| {
+                            for preset in &s.presets {
+                                ui.selectable_value(&mut selected, preset.clone(), preset.clone());
                             }
-                        }
+                        });
 
-                        // Delete button (only if a preset is selected)
-                        if !s.selected_preset.is_empty() {
-                            if ui.button("Delete").clicked() {
-                                let to_delete = s.selected_preset.clone();
-                                let _ = s.delete_preset(&to_delete);
-                                s.selected_preset = String::new();
-                                s.refresh_presets();
-                            }
+                    if selected != prev_selected {
+                        s.selected_preset = selected.clone();
+                        // Load the preset automatically when selected
+                        if let Err(e) = s.load_preset(&selected) {
+                            error!("Failed to load preset: {}", e);
                         }
-                    });
+                    }
 
-                    // Create new preset input and button
-                    ui.horizontal(|ui| {
-                        ui.label("New Preset Name:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut s.preset_name_input)
-                                .desired_width(120.0),
-                        );
-                        if ui.button("Create").clicked() {
-                            let name = s.preset_name_input.trim().to_string();
-                            if !name.is_empty() {
-                                match s.save_preset(&name) {
-                                    Ok(clean_name) => {
-                                        s.selected_preset = clean_name;
-                                        s.preset_name_input = String::new();
-                                        s.refresh_presets();
-                                    }
-                                    Err(e) => {
-                                        error!("Failed to save preset: {}", e);
-                                    }
-                                }
-                            }
+                    // Delete button (only if a preset is selected)
+                    if !s.selected_preset.is_empty() {
+                        if ui.button("Delete").clicked() {
+                            let to_delete = s.selected_preset.clone();
+                            let _ = s.delete_preset(&to_delete);
+                            s.selected_preset = String::new();
+                            s.refresh_presets();
                         }
-                    });
-
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.label("Misc");
-                    ui.horizontal(|ui| {
-                        if ui.button("Kill OAR").clicked() {
-                            let mut cmd = std::process::Command::new("taskkill");
-                            cmd.args(["/IM", "OAR-Win64-Shipping.exe", "/F"]);
-                            use std::os::windows::process::CommandExt;
-                            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-                            let _ = cmd.spawn();
-                        }
-                        if ui.button("Check Updates").clicked() {
-                            if let Some(state_lock) = UPDATE_STATE.get() {
-                                if let Ok(mut update) = state_lock.lock() {
-                                    update.skipped = false;
-                                }
-                            }
-                            crate::update::check_for_updates();
-                        }
-                    });
-
-                    ui.add_space(5.0);
-                    let mut tm = s.trust_mode;
-                    if ui.checkbox(&mut tm, "Trust Mode").changed() {
-                        s.trust_mode = tm;
-                        GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
-                        let _ = s.save_config();
                     }
                 });
+
+                // Create new preset input and button
+                ui.horizontal(|ui| {
+                    ui.label("New Preset Name:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut s.preset_name_input).desired_width(120.0),
+                    );
+                    if ui.button("Create").clicked() {
+                        let name = s.preset_name_input.trim().to_string();
+                        if !name.is_empty() {
+                            match s.save_preset(&name) {
+                                Ok(clean_name) => {
+                                    s.selected_preset = clean_name;
+                                    s.preset_name_input = String::new();
+                                    s.refresh_presets();
+                                }
+                                Err(e) => {
+                                    error!("Failed to save preset: {}", e);
+                                }
+                            }
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.separator();
+                ui.label("Misc");
+                ui.horizontal(|ui| {
+                    if ui.button("Kill OAR").clicked() {
+                        let mut cmd = std::process::Command::new("taskkill");
+                        cmd.args(["/IM", "OAR-Win64-Shipping.exe", "/F"]);
+                        use std::os::windows::process::CommandExt;
+                        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                        let _ = cmd.spawn();
+                    }
+                    if ui.button("Check Updates").clicked() {
+                        if let Some(state_lock) = UPDATE_STATE.get() {
+                            if let Ok(mut update) = state_lock.lock() {
+                                update.skipped = false;
+                            }
+                        }
+                        crate::update::check_for_updates();
+                    }
+                });
+
+                ui.add_space(5.0);
+                let mut tm = s.trust_mode;
+                if ui.checkbox(&mut tm, "Trust Mode").changed() {
+                    s.trust_mode = tm;
+                    GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
+                    let _ = s.save_config();
+                }
 
                 if s.dev_mode {
                     ui.add_space(10.0);
