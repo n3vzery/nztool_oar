@@ -36,6 +36,10 @@ pub struct GlobalInputState {
     pub autoclicker_click_count: AtomicU32,
     pub autoclicker_mode_keyboard: AtomicBool,
     pub autoclicker_key_scancode: AtomicU32,
+    pub keep_item_button_right: AtomicBool,
+    pub bhop_tap_interval_ms: AtomicU64,
+    pub poll_interval_ms: AtomicU64,
+    pub focus_cache_ttl_ms: AtomicU64,
 }
 
 impl GlobalInputState {
@@ -98,6 +102,10 @@ impl GlobalInputState {
             autoclicker_click_count: AtomicU32::new(1),
             autoclicker_mode_keyboard: AtomicBool::new(false),
             autoclicker_key_scancode: AtomicU32::new(0x12),
+            keep_item_button_right: AtomicBool::new(false),
+            bhop_tap_interval_ms: AtomicU64::new(3),
+            poll_interval_ms: AtomicU64::new(1),
+            focus_cache_ttl_ms: AtomicU64::new(100),
         }
     }
 }
@@ -232,10 +240,10 @@ pub fn is_game_focused() -> bool {
     if !GLOBAL_STATE.trust_mode.load(Ordering::SeqCst) {
         return true;
     }
-    const FOCUS_CACHE_TTL_MS: u64 = 100;
+    let focus_cache_ttl_ms = GLOBAL_STATE.focus_cache_ttl_ms.load(Ordering::Relaxed);
     let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
     let last = GLOBAL_STATE.last_focus_check.load(Ordering::Relaxed);
-    if now.saturating_sub(last) < FOCUS_CACHE_TTL_MS {
+    if now.saturating_sub(last) < focus_cache_ttl_ms {
         return GLOBAL_STATE.cached_focus_value.load(Ordering::Relaxed);
     }
     let result = unsafe {
@@ -301,6 +309,83 @@ pub enum AutoClickerMode {
     Keyboard,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct AdvancedOptions {
+    #[serde(default = "default_hacking_delay_ms")]
+    pub hacking_delay_ms: u64,
+    #[serde(default = "default_hacking_postmessage_count")]
+    pub hacking_postmessage_count: u32,
+    #[serde(default = "default_hacking_esc_double_tap_delay_ms")]
+    pub hacking_esc_double_tap_delay_ms: u64,
+    #[serde(default = "default_double_click_delay_ms")]
+    pub double_click_delay_ms: u64,
+    #[serde(default = "default_double_click_count")]
+    pub double_click_count: u32,
+    #[serde(default = "default_keep_item_button")]
+    pub keep_item_button: DoubleClickButton,
+    #[serde(default = "default_bhop_tap_interval_ms")]
+    pub bhop_tap_interval_ms: u64,
+    #[serde(default = "default_poll_interval_ms")]
+    pub poll_interval_ms: u64,
+    #[serde(default = "default_no_fall_damage_delay_ms")]
+    pub no_fall_damage_delay_ms: u64,
+    #[serde(default = "default_quick_exit_delay_ms")]
+    pub quick_exit_delay_ms: u64,
+    #[serde(default = "default_quick_exit_first_x")]
+    pub quick_exit_first_x: i32,
+    #[serde(default = "default_quick_exit_first_y")]
+    pub quick_exit_first_y: i32,
+    #[serde(default = "default_quick_exit_second_x")]
+    pub quick_exit_second_x: i32,
+    #[serde(default = "default_quick_exit_second_y")]
+    pub quick_exit_second_y: i32,
+    #[serde(default = "default_fast_loadout_wheel_delta")]
+    pub fast_loadout_wheel_delta: i32,
+    #[serde(default = "default_fast_loadout_click_pre_delay_ms")]
+    pub fast_loadout_click_pre_delay_ms: u64,
+    #[serde(default = "default_hold_item_tap_delay_ms")]
+    pub hold_item_tap_delay_ms: u64,
+    #[serde(default = "default_gangsta_grip_step_delay_ms")]
+    pub gangsta_grip_step_delay_ms: u64,
+    #[serde(default = "default_restart_key_delay_ms")]
+    pub restart_key_delay_ms: u64,
+    #[serde(default = "default_restart_settle_delay_ms")]
+    pub restart_settle_delay_ms: u64,
+    #[serde(default = "default_navigation_block_input")]
+    pub navigation_block_input: bool,
+    #[serde(default = "default_focus_cache_ttl_ms")]
+    pub focus_cache_ttl_ms: u64,
+}
+
+impl Default for AdvancedOptions {
+    fn default() -> Self {
+        Self {
+            hacking_delay_ms: default_hacking_delay_ms(),
+            hacking_postmessage_count: default_hacking_postmessage_count(),
+            hacking_esc_double_tap_delay_ms: default_hacking_esc_double_tap_delay_ms(),
+            double_click_delay_ms: default_double_click_delay_ms(),
+            double_click_count: default_double_click_count(),
+            keep_item_button: default_keep_item_button(),
+            bhop_tap_interval_ms: default_bhop_tap_interval_ms(),
+            poll_interval_ms: default_poll_interval_ms(),
+            no_fall_damage_delay_ms: default_no_fall_damage_delay_ms(),
+            quick_exit_delay_ms: default_quick_exit_delay_ms(),
+            quick_exit_first_x: default_quick_exit_first_x(),
+            quick_exit_first_y: default_quick_exit_first_y(),
+            quick_exit_second_x: default_quick_exit_second_x(),
+            quick_exit_second_y: default_quick_exit_second_y(),
+            fast_loadout_wheel_delta: default_fast_loadout_wheel_delta(),
+            fast_loadout_click_pre_delay_ms: default_fast_loadout_click_pre_delay_ms(),
+            hold_item_tap_delay_ms: default_hold_item_tap_delay_ms(),
+            gangsta_grip_step_delay_ms: default_gangsta_grip_step_delay_ms(),
+            restart_key_delay_ms: default_restart_key_delay_ms(),
+            restart_settle_delay_ms: default_restart_settle_delay_ms(),
+            navigation_block_input: default_navigation_block_input(),
+            focus_cache_ttl_ms: default_focus_cache_ttl_ms(),
+        }
+    }
+}
+
 impl std::fmt::Display for AutoClickerMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -340,12 +425,17 @@ pub struct SerializableConfig {
     pub double_click_button: DoubleClickButton,
     #[serde(default = "default_trust_mode")]
     pub trust_mode: bool,
+    #[serde(default)]
+    pub advanced_options: AdvancedOptions,
 }
 
 fn default_trust_mode() -> bool {
     true
 }
 fn default_double_click_button() -> DoubleClickButton {
+    DoubleClickButton::Left
+}
+fn default_keep_item_button() -> DoubleClickButton {
     DoubleClickButton::Left
 }
 fn default_tips_skip_y() -> i32 {
@@ -375,6 +465,69 @@ fn default_auto_clicker_mode() -> AutoClickerMode {
 fn default_auto_clicker_key() -> ConfigKey {
     ConfigKey::KeyE
 }
+fn default_hacking_delay_ms() -> u64 {
+    12
+}
+fn default_hacking_postmessage_count() -> u32 {
+    100
+}
+fn default_hacking_esc_double_tap_delay_ms() -> u64 {
+    1
+}
+fn default_double_click_delay_ms() -> u64 {
+    20
+}
+fn default_double_click_count() -> u32 {
+    2
+}
+fn default_bhop_tap_interval_ms() -> u64 {
+    3
+}
+fn default_poll_interval_ms() -> u64 {
+    1
+}
+fn default_no_fall_damage_delay_ms() -> u64 {
+    7
+}
+fn default_quick_exit_delay_ms() -> u64 {
+    15
+}
+fn default_quick_exit_first_x() -> i32 {
+    722
+}
+fn default_quick_exit_first_y() -> i32 {
+    731
+}
+fn default_quick_exit_second_x() -> i32 {
+    719
+}
+fn default_quick_exit_second_y() -> i32 {
+    546
+}
+fn default_fast_loadout_wheel_delta() -> i32 {
+    120
+}
+fn default_fast_loadout_click_pre_delay_ms() -> u64 {
+    2
+}
+fn default_hold_item_tap_delay_ms() -> u64 {
+    1
+}
+fn default_gangsta_grip_step_delay_ms() -> u64 {
+    0
+}
+fn default_restart_key_delay_ms() -> u64 {
+    30
+}
+fn default_restart_settle_delay_ms() -> u64 {
+    10
+}
+fn default_navigation_block_input() -> bool {
+    true
+}
+fn default_focus_cache_ttl_ms() -> u64 {
+    100
+}
 
 pub struct AppState {
     pub features: Vec<Feature>,
@@ -403,6 +556,7 @@ pub struct AppState {
     pub preset_name_input: String,
     pub double_click_button: DoubleClickButton,
     pub trust_mode: bool,
+    pub advanced_options: AdvancedOptions,
 }
 
 pub fn get_config_path() -> std::path::PathBuf {
@@ -466,6 +620,7 @@ impl AppState {
             gun_tool_digit: self.gun_tool_digit,
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
+            advanced_options: self.advanced_options,
         };
 
         let json = serde_json::to_string_pretty(&config)?;
@@ -507,6 +662,7 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
+        self.advanced_options = config.advanced_options;
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
@@ -576,6 +732,7 @@ impl AppState {
             gun_tool_digit: self.gun_tool_digit,
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
+            advanced_options: self.advanced_options,
         };
 
         let json = serde_json::to_string_pretty(&config)?;
@@ -614,6 +771,7 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
+        self.advanced_options = config.advanced_options;
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
@@ -777,6 +935,7 @@ impl AppState {
             preset_name_input: String::new(),
             double_click_button: DoubleClickButton::Left,
             trust_mode: true,
+            advanced_options: AdvancedOptions::default(),
         };
         state.reset_to_defaults();
         if let Err(e) = state.load_config() {
@@ -860,6 +1019,7 @@ impl AppState {
         self.monitor_id = "1".to_string();
         self.double_click_button = DoubleClickButton::Left;
         self.trust_mode = true;
+        self.advanced_options = AdvancedOptions::default();
         GLOBAL_STATE.trust_mode.store(true, Ordering::SeqCst);
         self.update_screen_position();
         self.refresh_presets();
@@ -903,5 +1063,23 @@ impl AppState {
         GLOBAL_STATE
             .autoclicker_key_scancode
             .store(scancode as u32, Ordering::SeqCst);
+        GLOBAL_STATE.keep_item_button_right.store(
+            matches!(
+                self.advanced_options.keep_item_button,
+                DoubleClickButton::Right
+            ),
+            Ordering::SeqCst,
+        );
+        GLOBAL_STATE.bhop_tap_interval_ms.store(
+            self.advanced_options.bhop_tap_interval_ms.max(1),
+            Ordering::SeqCst,
+        );
+        GLOBAL_STATE.poll_interval_ms.store(
+            self.advanced_options.poll_interval_ms.max(1),
+            Ordering::SeqCst,
+        );
+        GLOBAL_STATE
+            .focus_cache_ttl_ms
+            .store(self.advanced_options.focus_cache_ttl_ms, Ordering::SeqCst);
     }
 }

@@ -1,4 +1,5 @@
 use crate::features::DoubleClickButton;
+use crate::state::AdvancedOptions;
 use log::{error, warn};
 use rdev::Key;
 use std::thread;
@@ -11,13 +12,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 // Worker thread messages for feature execution
 pub enum WorkerMessage {
     ShiftToggle,
-    NoFallDamage,
+    NoFallDamage(AdvancedOptions),
     HackingClickMtd {
         x: i32,
         y: i32,
         w: i32,
         h: i32,
         offset_y: i32,
+        options: AdvancedOptions,
     },
     HackingJumpMtd {
         x: i32,
@@ -25,6 +27,7 @@ pub enum WorkerMessage {
         w: i32,
         h: i32,
         offset_y: i32,
+        options: AdvancedOptions,
     },
     HackingEscMtd {
         x: i32,
@@ -32,27 +35,32 @@ pub enum WorkerMessage {
         w: i32,
         h: i32,
         offset_y: i32,
+        options: AdvancedOptions,
     },
     TipsSkip {
         x: i32,
         w: i32,
         y: i32,
+        options: AdvancedOptions,
     },
     Restart {
         x: i32,
         w: i32,
         y: i32,
+        options: AdvancedOptions,
     },
-    FastLoadout,
-    HoldItemBug,
+    FastLoadout(AdvancedOptions),
+    HoldItemBug(AdvancedOptions),
     GangstaGrip {
         digit: u32,
+        options: AdvancedOptions,
     },
     QuickExit {
         x: i32,
         y: i32,
+        options: AdvancedOptions,
     },
-    DoubleClick(DoubleClickButton),
+    DoubleClick(DoubleClickButton, AdvancedOptions),
 }
 
 // --- CONSTANTS ---
@@ -78,9 +86,16 @@ pub fn pack_lparam(x: i32, y: i32) -> isize {
 pub struct Worker;
 
 impl Worker {
-    pub fn hacking_click_mtd(x: i32, y: i32, w: i32, h: i32, offset_y: i32) {
+    pub fn hacking_click_mtd(
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    ) {
         unsafe {
-            thread::sleep(Duration::from_millis(HACKING_DELAY_MS));
+            thread::sleep(Duration::from_millis(options.hacking_delay_ms));
             let hwnd = GetForegroundWindow();
             if hwnd.0.is_null() {
                 return;
@@ -99,7 +114,7 @@ impl Worker {
             set_cursor_pos_safe(target_x, target_y);
             let l_param = pack_lparam(pt.x, pt.y);
             let mut failed_count = 0;
-            for _ in 0..100 {
+            for _ in 0..options.hacking_postmessage_count.max(1) {
                 if PostMessageA(hwnd, WM_LBUTTONDOWN, WPARAM(0x0001), LPARAM(l_param)).is_err() {
                     failed_count += 1;
                 }
@@ -119,9 +134,16 @@ impl Worker {
         }
     }
 
-    pub fn hacking_jump_mtd(x: i32, y: i32, w: i32, h: i32, offset_y: i32) {
+    pub fn hacking_jump_mtd(
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    ) {
         unsafe {
-            thread::sleep(Duration::from_millis(HACKING_DELAY_MS));
+            thread::sleep(Duration::from_millis(options.hacking_delay_ms));
             let hwnd = GetForegroundWindow();
             if hwnd.0.is_null() {
                 return;
@@ -140,7 +162,7 @@ impl Worker {
             set_cursor_pos_safe(target_x, target_y);
             let l_param = pack_lparam(pt.x, pt.y);
             let mut failed_count = 0;
-            for _ in 0..100 {
+            for _ in 0..options.hacking_postmessage_count.max(1) {
                 if PostMessageA(hwnd, WM_LBUTTONDOWN, WPARAM(0x0001), LPARAM(l_param)).is_err() {
                     failed_count += 1;
                 }
@@ -159,9 +181,16 @@ impl Worker {
         }
     }
 
-    pub fn hacking_esc_mtd(x: i32, y: i32, w: i32, h: i32, offset_y: i32) {
+    pub fn hacking_esc_mtd(
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    ) {
         unsafe {
-            thread::sleep(Duration::from_millis(HACKING_DELAY_MS));
+            thread::sleep(Duration::from_millis(options.hacking_delay_ms));
             let hwnd = GetForegroundWindow();
             if hwnd.0.is_null() {
                 return;
@@ -180,7 +209,7 @@ impl Worker {
             set_cursor_pos_safe(target_x, target_y);
             let l_param = pack_lparam(pt.x, pt.y);
             let mut failed_count = 0;
-            for _ in 0..100 {
+            for _ in 0..options.hacking_postmessage_count.max(1) {
                 if PostMessageA(hwnd, WM_LBUTTONDOWN, WPARAM(0x0001), LPARAM(l_param)).is_err() {
                     failed_count += 1;
                 }
@@ -196,136 +225,138 @@ impl Worker {
                 );
             }
             send_key_tap(0x01);
-            thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(
+                options.hacking_esc_double_tap_delay_ms,
+            ));
             send_key_tap(0x01);
         }
     }
 
-    pub fn tips_skip(x: i32, w: i32, y_abs: i32) {
-        unsafe {
-            let _ = BlockInput(TRUE);
+    pub fn tips_skip(x: i32, w: i32, y_abs: i32, options: AdvancedOptions) {
+        if options.navigation_block_input {
+            unsafe {
+                let _ = BlockInput(TRUE);
+            }
         }
         move_mouse(x + w / 2, y_abs);
-        thread::sleep(Duration::from_millis(RESTART_SETTLE_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.restart_settle_delay_ms));
         send_mouse_click();
-        unsafe {
-            let _ = BlockInput(FALSE);
+        if options.navigation_block_input {
+            unsafe {
+                let _ = BlockInput(FALSE);
+            }
         }
     }
 
-    pub fn restart(x: i32, w: i32, y_abs: i32) {
-        unsafe {
-            let _ = BlockInput(TRUE);
+    pub fn restart(x: i32, w: i32, y_abs: i32, options: AdvancedOptions) {
+        if options.navigation_block_input {
+            unsafe {
+                let _ = BlockInput(TRUE);
+            }
         }
         send_key_tap(0x01);
-        thread::sleep(Duration::from_millis(RESTART_KEY_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.restart_key_delay_ms));
         move_mouse(x + w / 2, y_abs);
-        thread::sleep(Duration::from_millis(RESTART_SETTLE_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.restart_settle_delay_ms));
         send_mouse_click();
-        unsafe {
-            let _ = BlockInput(FALSE);
+        if options.navigation_block_input {
+            unsafe {
+                let _ = BlockInput(FALSE);
+            }
         }
     }
 
-    pub fn no_fall_damage() {
+    pub fn no_fall_damage(options: AdvancedOptions) {
         send_key_tap(0x01);
-        thread::sleep(Duration::from_millis(NO_FALL_DAMAGE_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.no_fall_damage_delay_ms));
         send_key_tap(0x01);
     }
 
-    pub fn fast_loadout() {
+    pub fn fast_loadout(options: AdvancedOptions) {
         unsafe {
             let mut wheel_input = INPUT {
                 r#type: INPUT_MOUSE,
                 ..Default::default()
             };
             wheel_input.Anonymous.mi.dwFlags = MOUSEEVENTF_WHEEL;
-            wheel_input.Anonymous.mi.mouseData = 120;
+            wheel_input.Anonymous.mi.mouseData = options.fast_loadout_wheel_delta as u32;
             if SendInput(&[wheel_input], std::mem::size_of::<INPUT>() as i32) == 0 {
                 error!("SendInput failed in fast_loadout (wheel)");
             }
-            thread::sleep(Duration::from_millis(MOUSE_CLICK_PRE_DELAY_MS));
+            thread::sleep(Duration::from_millis(
+                options.fast_loadout_click_pre_delay_ms,
+            ));
             send_mouse_click();
         }
     }
 
-    pub fn hold_item_bug() {
-        send_mouse_hold(true);
-        thread::sleep(Duration::from_millis(HOLD_ITEM_TAP_DELAY_MS));
+    pub fn hold_item_bug(options: AdvancedOptions) {
+        send_mouse_hold(DoubleClickButton::Left, true);
+        thread::sleep(Duration::from_millis(options.hold_item_tap_delay_ms));
         send_key_tap(0x01);
-        thread::sleep(Duration::from_millis(HOLD_ITEM_TAP_DELAY_MS));
-        send_mouse_hold(false);
-        thread::sleep(Duration::from_millis(HOLD_ITEM_TAP_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.hold_item_tap_delay_ms));
+        send_mouse_hold(DoubleClickButton::Left, false);
+        thread::sleep(Duration::from_millis(options.hold_item_tap_delay_ms));
         send_key_tap(0x01);
     }
 
     #[allow(dead_code)]
-    pub fn gangsta_grip(digit: u32) {
-        send_mouse_hold(true);
+    pub fn gangsta_grip(digit: u32, options: AdvancedOptions) {
+        send_mouse_hold(DoubleClickButton::Left, true);
+        thread::sleep(Duration::from_millis(options.gangsta_grip_step_delay_ms));
         send_key_tap(0x01);
-        send_mouse_hold(false);
+        thread::sleep(Duration::from_millis(options.gangsta_grip_step_delay_ms));
+        send_mouse_hold(DoubleClickButton::Left, false);
+        thread::sleep(Duration::from_millis(options.gangsta_grip_step_delay_ms));
         send_key_tap(digit as u16 + 1);
+        thread::sleep(Duration::from_millis(options.gangsta_grip_step_delay_ms));
         send_key_tap(0x01);
     }
 
-    pub fn quick_exit(x_offset: i32, y_offset: i32) {
+    pub fn quick_exit(x_offset: i32, y_offset: i32, options: AdvancedOptions) {
         send_key_tap(0x01);
-        thread::sleep(Duration::from_millis(QUICK_EXIT_DELAY_MS));
-        move_mouse(x_offset + 722, y_offset + 731);
-        thread::sleep(Duration::from_millis(QUICK_EXIT_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.quick_exit_delay_ms));
+        move_mouse(
+            x_offset + options.quick_exit_first_x,
+            y_offset + options.quick_exit_first_y,
+        );
+        thread::sleep(Duration::from_millis(options.quick_exit_delay_ms));
         send_mouse_click();
-        thread::sleep(Duration::from_millis(QUICK_EXIT_DELAY_MS));
-        move_mouse(x_offset + 719, y_offset + 546);
-        thread::sleep(Duration::from_millis(QUICK_EXIT_DELAY_MS));
+        thread::sleep(Duration::from_millis(options.quick_exit_delay_ms));
+        move_mouse(
+            x_offset + options.quick_exit_second_x,
+            y_offset + options.quick_exit_second_y,
+        );
+        thread::sleep(Duration::from_millis(options.quick_exit_delay_ms));
         send_mouse_click();
     }
 
-    pub fn double_click(btn: DoubleClickButton) {
+    pub fn double_click(btn: DoubleClickButton, options: AdvancedOptions) {
         let (down_flag, up_flag) = match btn {
             DoubleClickButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
             DoubleClickButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
         };
         unsafe {
-            let mut input_down1 = INPUT {
-                r#type: INPUT_MOUSE,
-                ..Default::default()
-            };
-            input_down1.Anonymous.mi.dwFlags = down_flag;
+            let click_count = options.double_click_count.max(1);
+            for tap in 0..click_count {
+                let mut input_down = INPUT {
+                    r#type: INPUT_MOUSE,
+                    ..Default::default()
+                };
+                input_down.Anonymous.mi.dwFlags = down_flag;
 
-            let mut input_up1 = INPUT {
-                r#type: INPUT_MOUSE,
-                ..Default::default()
-            };
-            input_up1.Anonymous.mi.dwFlags = up_flag;
+                let mut input_up = INPUT {
+                    r#type: INPUT_MOUSE,
+                    ..Default::default()
+                };
+                input_up.Anonymous.mi.dwFlags = up_flag;
 
-            if SendInput(
-                &[input_down1, input_up1],
-                std::mem::size_of::<INPUT>() as i32,
-            ) == 0
-            {
-                error!("SendInput failed in double_click first tap");
-            }
-
-            thread::sleep(Duration::from_millis(20));
-
-            let mut input_down2 = INPUT {
-                r#type: INPUT_MOUSE,
-                ..Default::default()
-            };
-            input_down2.Anonymous.mi.dwFlags = down_flag;
-
-            let mut input_up2 = INPUT {
-                r#type: INPUT_MOUSE,
-                ..Default::default()
-            };
-            input_up2.Anonymous.mi.dwFlags = up_flag;
-
-            if SendInput(
-                &[input_down2, input_up2],
-                std::mem::size_of::<INPUT>() as i32,
-            ) == 0
-            {
-                error!("SendInput failed in double_click second tap");
+                if SendInput(&[input_down, input_up], std::mem::size_of::<INPUT>() as i32) == 0 {
+                    error!("SendInput failed in double_click tap {}", tap + 1);
+                }
+                if tap + 1 < click_count {
+                    thread::sleep(Duration::from_millis(options.double_click_delay_ms));
+                }
             }
         }
     }
@@ -421,19 +452,23 @@ pub fn send_instant_burst_clicks(count: usize) {
     }
 }
 
-pub fn send_mouse_hold(down: bool) {
+pub fn send_mouse_hold(button: DoubleClickButton, down: bool) {
     unsafe {
         let mut input = INPUT {
             r#type: INPUT_MOUSE,
             ..Default::default()
         };
-        input.Anonymous.mi.dwFlags = if down {
-            MOUSEEVENTF_LEFTDOWN
-        } else {
-            MOUSEEVENTF_LEFTUP
+        input.Anonymous.mi.dwFlags = match (button, down) {
+            (DoubleClickButton::Left, true) => MOUSEEVENTF_LEFTDOWN,
+            (DoubleClickButton::Left, false) => MOUSEEVENTF_LEFTUP,
+            (DoubleClickButton::Right, true) => MOUSEEVENTF_RIGHTDOWN,
+            (DoubleClickButton::Right, false) => MOUSEEVENTF_RIGHTUP,
         };
         if SendInput(&[input], std::mem::size_of::<INPUT>() as i32) == 0 {
-            error!("SendInput failed in send_mouse_hold (down: {})", down);
+            error!(
+                "SendInput failed in send_mouse_hold (button: {:?}, down: {})",
+                button, down
+            );
         }
     }
 }

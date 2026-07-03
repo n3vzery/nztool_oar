@@ -1,6 +1,6 @@
-use crate::features::{BindKey, FeatureId};
+use crate::features::{BindKey, DoubleClickButton, FeatureId};
 use crate::state::{AppState, BIND_TABLE, GLOBAL_STATE, InputState, is_game_focused, safe_lock};
-use crate::worker::{BHOP_TAP_INTERVAL_MS, POLL_INTERVAL_MS, Worker, WorkerMessage};
+use crate::worker::{Worker, WorkerMessage};
 use log::{error, info};
 use rdev::{Event, EventType, Key, grab};
 use std::sync::atomic::Ordering;
@@ -114,6 +114,7 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
     let hack_esc_y = s.hacking_esc_y_offset;
     let gun_digit = s.gun_tool_digit;
     let double_click_btn = s.double_click_button;
+    let options = s.advanced_options;
     drop(s);
 
     if feature_id == FeatureId::ToggleAllMacros {
@@ -138,13 +139,14 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
 
     let msg = match feature_id {
         FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
-        FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage),
+        FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage(options)),
         FeatureId::HackingClickMtd => Some(WorkerMessage::HackingClickMtd {
             x,
             y,
             w,
             h,
             offset_y: hack_y,
+            options,
         }),
         FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
             x,
@@ -152,6 +154,7 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
             w,
             h,
             offset_y: hack2_y,
+            options,
         }),
         FeatureId::HackingEscMtd => Some(WorkerMessage::HackingEscMtd {
             x,
@@ -159,22 +162,28 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
             w,
             h,
             offset_y: hack_esc_y,
+            options,
         }),
         FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
             x,
             w,
             y: y + tips_y,
+            options,
         }),
         FeatureId::Restart => Some(WorkerMessage::Restart {
             x,
             w,
             y: y + restart_y,
+            options,
         }),
-        FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout),
-        FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug),
-        FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip { digit: gun_digit }),
-        FeatureId::QuickExit => Some(WorkerMessage::QuickExit { x, y }),
-        FeatureId::DoubleClick => Some(WorkerMessage::DoubleClick(double_click_btn)),
+        FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(options)),
+        FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(options)),
+        FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
+            digit: gun_digit,
+            options,
+        }),
+        FeatureId::QuickExit => Some(WorkerMessage::QuickExit { x, y, options }),
+        FeatureId::DoubleClick => Some(WorkerMessage::DoubleClick(double_click_btn, options)),
         _ => None,
     };
 
@@ -364,12 +373,15 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             if bhop_enabled && is_game_focused() && !all_disabled {
                 if input_bhop.is_space_down() {
                     crate::worker::send_key_tap(0x39); // Space key
-                    thread::sleep(Duration::from_millis(BHOP_TAP_INTERVAL_MS));
+                    let tap_interval = GLOBAL_STATE.bhop_tap_interval_ms.load(Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(tap_interval));
                 } else {
-                    thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                    let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(poll_interval));
                 }
             } else {
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(poll_interval));
             }
         }
     });
@@ -405,7 +417,8 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             }
 
             prev_shift = shift_down;
-            thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+            let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+            thread::sleep(Duration::from_millis(poll_interval));
         }
     });
 
@@ -444,10 +457,12 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                         thread::yield_now();
                     }
                 } else {
-                    thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                    let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                    thread::sleep(Duration::from_millis(poll_interval));
                 }
             } else {
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(poll_interval));
             }
         }
     });
@@ -456,6 +471,7 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
     let input_lmb_hold = input_state.clone();
     thread::spawn(move || {
         let mut was_active_and_focused = false;
+        let mut held_button = DoubleClickButton::Left;
         loop {
             let enabled = GLOBAL_STATE.feature_enabled[FeatureId::KeepItemClicker as usize]
                 .load(Ordering::SeqCst);
@@ -466,15 +482,26 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             let currently_active = active && enabled && focused && !all_disabled;
 
             if currently_active {
-                crate::worker::send_mouse_hold(true);
+                let hold_button = if GLOBAL_STATE.keep_item_button_right.load(Ordering::SeqCst) {
+                    DoubleClickButton::Right
+                } else {
+                    DoubleClickButton::Left
+                };
+                if was_active_and_focused && held_button != hold_button {
+                    crate::worker::send_mouse_hold(held_button, false);
+                }
+                crate::worker::send_mouse_hold(hold_button, true);
+                held_button = hold_button;
                 was_active_and_focused = true;
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(poll_interval));
             } else {
                 if was_active_and_focused {
-                    crate::worker::send_mouse_hold(false);
+                    crate::worker::send_mouse_hold(held_button, false);
                     was_active_and_focused = false;
                 }
-                thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(poll_interval));
             }
         }
     });
@@ -489,8 +516,8 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                         s.toggle_shift();
                     }
                 }
-                WorkerMessage::NoFallDamage => {
-                    Worker::no_fall_damage();
+                WorkerMessage::NoFallDamage(options) => {
+                    Worker::no_fall_damage(options);
                 }
                 WorkerMessage::HackingClickMtd {
                     x,
@@ -498,8 +525,9 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                     w,
                     h,
                     offset_y,
+                    options,
                 } => {
-                    Worker::hacking_click_mtd(x, y, w, h, offset_y);
+                    Worker::hacking_click_mtd(x, y, w, h, offset_y, options);
                 }
                 WorkerMessage::HackingJumpMtd {
                     x,
@@ -507,8 +535,9 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                     w,
                     h,
                     offset_y,
+                    options,
                 } => {
-                    Worker::hacking_jump_mtd(x, y, w, h, offset_y);
+                    Worker::hacking_jump_mtd(x, y, w, h, offset_y, options);
                 }
                 WorkerMessage::HackingEscMtd {
                     x,
@@ -516,30 +545,31 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                     w,
                     h,
                     offset_y,
+                    options,
                 } => {
-                    Worker::hacking_esc_mtd(x, y, w, h, offset_y);
+                    Worker::hacking_esc_mtd(x, y, w, h, offset_y, options);
                 }
-                WorkerMessage::TipsSkip { x, w, y } => {
-                    Worker::tips_skip(x, w, y);
+                WorkerMessage::TipsSkip { x, w, y, options } => {
+                    Worker::tips_skip(x, w, y, options);
                 }
-                WorkerMessage::Restart { x, w, y } => {
-                    Worker::restart(x, w, y);
+                WorkerMessage::Restart { x, w, y, options } => {
+                    Worker::restart(x, w, y, options);
                 }
-                WorkerMessage::FastLoadout => {
-                    Worker::fast_loadout();
+                WorkerMessage::FastLoadout(options) => {
+                    Worker::fast_loadout(options);
                 }
-                WorkerMessage::HoldItemBug => {
-                    Worker::hold_item_bug();
+                WorkerMessage::HoldItemBug(options) => {
+                    Worker::hold_item_bug(options);
                 }
-                WorkerMessage::GangstaGrip { digit } => {
-                    Worker::gangsta_grip(digit);
+                WorkerMessage::GangstaGrip { digit, options } => {
+                    Worker::gangsta_grip(digit, options);
                 }
 
-                WorkerMessage::QuickExit { x, y } => {
-                    Worker::quick_exit(x, y);
+                WorkerMessage::QuickExit { x, y, options } => {
+                    Worker::quick_exit(x, y, options);
                 }
-                WorkerMessage::DoubleClick(btn) => {
-                    Worker::double_click(btn);
+                WorkerMessage::DoubleClick(btn, options) => {
+                    Worker::double_click(btn, options);
                 }
             }
         }
@@ -636,10 +666,13 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                             let hack_esc_y = s.hacking_esc_y_offset;
                             let gun_digit = s.gun_tool_digit;
                             let double_click_btn = s.double_click_button;
+                            let options = s.advanced_options;
 
                             match feature_id {
                                 FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
-                                FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage),
+                                FeatureId::NoFallDamage => {
+                                    Some(WorkerMessage::NoFallDamage(options))
+                                }
                                 FeatureId::HackingClickMtd => {
                                     Some(WorkerMessage::HackingClickMtd {
                                         x,
@@ -647,6 +680,7 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                                         w,
                                         h,
                                         offset_y: hack_y,
+                                        options,
                                     })
                                 }
                                 FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
@@ -655,6 +689,7 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                                     w,
                                     h,
                                     offset_y: hack2_y,
+                                    options,
                                 }),
                                 FeatureId::HackingEscMtd => Some(WorkerMessage::HackingEscMtd {
                                     x,
@@ -662,25 +697,31 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                                     w,
                                     h,
                                     offset_y: hack_esc_y,
+                                    options,
                                 }),
                                 FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
                                     x,
                                     w,
                                     y: y + tips_y,
+                                    options,
                                 }),
                                 FeatureId::Restart => Some(WorkerMessage::Restart {
                                     x,
                                     w,
                                     y: y + restart_y,
+                                    options,
                                 }),
-                                FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout),
-                                FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug),
-                                FeatureId::GangstaGrip => {
-                                    Some(WorkerMessage::GangstaGrip { digit: gun_digit })
+                                FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(options)),
+                                FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(options)),
+                                FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
+                                    digit: gun_digit,
+                                    options,
+                                }),
+                                FeatureId::QuickExit => {
+                                    Some(WorkerMessage::QuickExit { x, y, options })
                                 }
-                                FeatureId::QuickExit => Some(WorkerMessage::QuickExit { x, y }),
                                 FeatureId::DoubleClick => {
-                                    Some(WorkerMessage::DoubleClick(double_click_btn))
+                                    Some(WorkerMessage::DoubleClick(double_click_btn, options))
                                 }
                                 _ => None,
                             }

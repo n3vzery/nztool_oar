@@ -35,8 +35,9 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([460.0, 550.0])
-            .with_resizable(false)
-            .with_maximize_button(false)
+            .with_min_inner_size([460.0, 550.0])
+            .with_resizable(true)
+            .with_maximize_button(true)
             .with_icon(load_icon()),
         ..Default::default()
     };

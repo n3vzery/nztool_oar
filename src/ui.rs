@@ -404,7 +404,10 @@ impl eframe::App for KeyBindApp {
                                             }
                                             if s.features[i].id == FeatureId::KeepItemClicker {
                                                 InputState.set_lmb_hold_active(false);
-                                                crate::worker::send_mouse_hold(false);
+                                                crate::worker::send_mouse_hold(
+                                                    s.advanced_options.keep_item_button,
+                                                    false,
+                                                );
                                             }
                                             s.features[i].bind_key = None;
                                             s.features[i].enabled = false;
@@ -448,7 +451,10 @@ impl eframe::App for KeyBindApp {
                                                 }
                                                 if s.features[i].id == FeatureId::KeepItemClicker {
                                                     InputState.set_lmb_hold_active(false);
-                                                    crate::worker::send_mouse_hold(false);
+                                                    crate::worker::send_mouse_hold(
+                                                        s.advanced_options.keep_item_button,
+                                                        false,
+                                                    );
                                                 }
                                                 if s.features[i].id == FeatureId::ToggleAllMacros {
                                                     GLOBAL_STATE
@@ -546,6 +552,58 @@ impl eframe::App for KeyBindApp {
                         }
                     });
 
+                    egui::CollapsingHeader::new("Hacking Timing")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Start Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.hacking_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=250u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("PostMessage Burst:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.hacking_postmessage_count,
+                                        )
+                                        .speed(1.0)
+                                        .range(1..=500u32),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Esc Double Tap Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.hacking_esc_double_tap_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=250u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                        });
+
                     ui.add_space(6.0);
                     ui.separator();
                     ui.add_space(4.0);
@@ -575,6 +633,114 @@ impl eframe::App for KeyBindApp {
                             let _ = s.save_config();
                         }
                     });
+
+                    egui::CollapsingHeader::new("Navigation Timing & Coordinates")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Restart Key Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.restart_key_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=500u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Restart/Tips Settle:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.restart_settle_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=500u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Block Input:");
+                                if ui
+                                    .checkbox(&mut s.advanced_options.navigation_block_input, "")
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Quick Exit Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.quick_exit_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=500u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Quick Exit Click 1 X:");
+                                let x_changed = ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.quick_exit_first_x,
+                                        )
+                                        .speed(1.0),
+                                    )
+                                    .changed();
+                                ui.label("Y:");
+                                let y_changed = ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.quick_exit_first_y,
+                                        )
+                                        .speed(1.0),
+                                    )
+                                    .changed();
+                                if x_changed || y_changed {
+                                    let _ = s.save_config();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Quick Exit Click 2 X:");
+                                let x_changed = ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.quick_exit_second_x,
+                                        )
+                                        .speed(1.0),
+                                    )
+                                    .changed();
+                                ui.label("Y:");
+                                let y_changed = ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.quick_exit_second_y,
+                                        )
+                                        .speed(1.0),
+                                    )
+                                    .changed();
+                                if x_changed || y_changed {
+                                    let _ = s.save_config();
+                                }
+                            });
+                        });
 
                     ui.add_space(6.0);
                     ui.separator();
@@ -708,6 +874,121 @@ impl eframe::App for KeyBindApp {
                         }
                     });
 
+                    ui.horizontal(|ui| {
+                        ui.label("Keep Item Button:");
+                        let left_selected =
+                            s.advanced_options.keep_item_button == DoubleClickButton::Left;
+                        let right_selected =
+                            s.advanced_options.keep_item_button == DoubleClickButton::Right;
+                        if ui.selectable_label(left_selected, "LMB").clicked() {
+                            s.advanced_options.keep_item_button = DoubleClickButton::Left;
+                            let _ = s.save_config();
+                        }
+                        if ui.selectable_label(right_selected, "RMB").clicked() {
+                            s.advanced_options.keep_item_button = DoubleClickButton::Right;
+                            let _ = s.save_config();
+                        }
+                    });
+
+                    egui::CollapsingHeader::new("Click Macro Tuning")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Double Click Count:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.double_click_count,
+                                        )
+                                        .speed(1.0)
+                                        .range(2..=10u32),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Double Click Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.double_click_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=500u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Fast Loadout Wheel:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.fast_loadout_wheel_delta,
+                                        )
+                                        .speed(10.0)
+                                        .range(-960..=960),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Fast Loadout Click Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.fast_loadout_click_pre_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=500u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Hold Item Tap Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.hold_item_tap_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=250u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Gangsta Grip Step Delay:");
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(
+                                            &mut s.advanced_options.gangsta_grip_step_delay_ms,
+                                        )
+                                        .speed(1.0)
+                                        .range(0..=250u64),
+                                    )
+                                    .changed()
+                                {
+                                    let _ = s.save_config();
+                                }
+                                ui.label("ms");
+                            });
+                        });
+
                     ui.add_space(5.0);
 
                     // Gangsta Grip Digit & Save/Load/Default buttons
@@ -738,6 +1019,47 @@ impl eframe::App for KeyBindApp {
                         if ui.button("Default").clicked() {
                             s.reset_to_defaults();
                         }
+                    });
+
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(4.0);
+
+                    ui.colored_label(
+                        egui::Color32::from_rgb(120, 160, 220),
+                        egui::RichText::new("Movement & Safety").strong(),
+                    );
+
+                    ui.horizontal(|ui| {
+                        ui.label("Bhop Tap Interval:");
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut s.advanced_options.bhop_tap_interval_ms)
+                                    .speed(1.0)
+                                    .range(1..=100u64),
+                            )
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                        ui.label("ms");
+                    });
+
+                    ui.horizontal(|ui| {
+                        ui.label("No Fall Damage Delay:");
+                        if ui
+                            .add(
+                                egui::DragValue::new(
+                                    &mut s.advanced_options.no_fall_damage_delay_ms,
+                                )
+                                .speed(1.0)
+                                .range(0..=500u64),
+                            )
+                            .changed()
+                        {
+                            let _ = s.save_config();
+                        }
+                        ui.label("ms");
                     });
                 });
 
@@ -833,6 +1155,41 @@ impl eframe::App for KeyBindApp {
                     GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
                     let _ = s.save_config();
                 }
+
+                egui::CollapsingHeader::new("System Timing")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Polling Interval:");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut s.advanced_options.poll_interval_ms)
+                                        .speed(1.0)
+                                        .range(1..=100u64),
+                                )
+                                .changed()
+                            {
+                                let _ = s.save_config();
+                            }
+                            ui.label("ms");
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Focus Cache TTL:");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(
+                                        &mut s.advanced_options.focus_cache_ttl_ms,
+                                    )
+                                    .speed(1.0)
+                                    .range(0..=1000u64),
+                                )
+                                .changed()
+                            {
+                                let _ = s.save_config();
+                            }
+                            ui.label("ms");
+                        });
+                    });
 
                 if s.dev_mode {
                     ui.add_space(10.0);
