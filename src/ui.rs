@@ -1590,7 +1590,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                         }
                         let remaining = &current[b_idx + 2..];
                         if let Some(end_bold) = remaining.find("**") {
-                            ui.strong(&remaining[..end_bold]);
+                            ui.label(egui::RichText::new(&remaining[..end_bold]).strong().color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)));
                             current = &remaining[end_bold + 2..];
                         } else {
                             ui.label(&current[b_idx..]);
@@ -1622,7 +1622,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                     }
                     let remaining = &current[b_idx + 2..];
                     if let Some(end_bold) = remaining.find("**") {
-                        ui.strong(&remaining[..end_bold]);
+                        ui.label(egui::RichText::new(&remaining[..end_bold]).strong().color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)));
                         current = &remaining[end_bold + 2..];
                     } else {
                         ui.label(&current[b_idx..]);
