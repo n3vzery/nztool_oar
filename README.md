@@ -19,7 +19,8 @@
 ### Support:
 * **If you like my work, you can [support the project here](https://app.lava.top/n3vzery?tabId=donate)**
 ---
-<img width="680" height="591" alt="image" src="https://github.com/user-attachments/assets/6d9dfcff-01f3-4366-b2e9-dff40d80634e" />
+<img width="680" height="591" alt="image" src="https://github.com/user-attachments/assets/fbde078c-fb62-42d6-a6e0-8730048f8f02" />
+
 
 
 
