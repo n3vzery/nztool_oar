@@ -795,21 +795,21 @@ impl AppState {
                 // -- Hacking Device --
                 Feature {
                     id: FeatureId::HackingClickMtd,
-                    name: "Hacking Device (Click mtd)".into(),
+                    name: "Click mtd".into(),
                     bind_key: None,
                     enabled: false,
                     selecting: false,
                 },
                 Feature {
                     id: FeatureId::HackingJumpMtd,
-                    name: "Hacking Device (Jump mtd)".into(),
+                    name: "Jump mtd".into(),
                     bind_key: None,
                     enabled: false,
                     selecting: false,
                 },
                 Feature {
                     id: FeatureId::HackingEscMtd,
-                    name: "Hacking Device (Esc mtd)".into(),
+                    name: "Esc mtd".into(),
                     bind_key: None,
                     enabled: false,
                     selecting: false,
