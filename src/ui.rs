@@ -351,7 +351,7 @@ pub fn render_feature_group(
                     let mut is_on = s.features[i].enabled;
                     
                     let bind_text = if s.features[i].selecting {
-                        "⌨ ...".to_string()
+                        "...".to_string()
                     } else if let Some(k) = s.features[i].bind_key {
                         k.to_string()
                     } else {
