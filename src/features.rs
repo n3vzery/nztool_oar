@@ -79,7 +79,7 @@ pub fn key_to_string(key: Key) -> String {
 
 // Convert string to ConfigKey then to rdev::Key
 pub fn string_to_key(s: &str) -> Option<Key> {
-    let normalized = if s.len() == 1 && s.chars().next().map_or(false, |c| c.is_ascii_alphabetic())
+    let normalized = if s.len() == 1 && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
     {
         format!("Key{}", s.to_uppercase())
     } else {
@@ -96,16 +96,18 @@ pub enum BindKey {
     Mouse5,
 }
 
-impl BindKey {
-    pub fn to_string(&self) -> String {
+impl std::fmt::Display for BindKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BindKey::Keyboard(k) => key_to_string(*k),
-            BindKey::MouseMiddle => "Mouse Middle".to_string(),
-            BindKey::Mouse4 => "Mouse 4".to_string(),
-            BindKey::Mouse5 => "Mouse 5".to_string(),
+            BindKey::Keyboard(k) => write!(f, "{}", key_to_string(*k)),
+            BindKey::MouseMiddle => write!(f, "Mouse Middle"),
+            BindKey::Mouse4 => write!(f, "Mouse 4"),
+            BindKey::Mouse5 => write!(f, "Mouse 5"),
         }
     }
+}
 
+impl BindKey {
     pub fn from_string(s: &str) -> Option<Self> {
         match s {
             "Mouse Middle" => Some(BindKey::MouseMiddle),

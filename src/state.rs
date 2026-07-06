@@ -42,8 +42,15 @@ pub struct GlobalInputState {
     pub focus_cache_ttl_ms: AtomicU64,
 }
 
+impl Default for GlobalInputState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GlobalInputState {
     pub const fn new() -> Self {
+        #[allow(clippy::declare_interior_mutable_const)]
         const ATOMIC_FALSE: AtomicBool = AtomicBool::new(false);
         Self {
             lmb_down: AtomicBool::new(false),
@@ -586,7 +593,26 @@ pub fn sanitize_preset_name(name: &str) -> Option<String> {
     }
 }
 
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AppState {
+    pub fn find_bind_owner(&self, key: BindKey, excluding: FeatureId) -> Option<FeatureId> {
+        self.features
+            .iter()
+            .find(|f| f.id != excluding && f.bind_key == Some(key))
+            .map(|f| f.id)
+    }
+
+    pub fn save_config_logged(&self) {
+        if let Err(e) = self.save_config() {
+            error!("Failed to save config: {}", e);
+        }
+    }
+
     pub fn save_config(&self) -> Result<(), Box<dyn std::error::Error>> {
         let config_path = get_config_path();
         if let Some(parent) = config_path.parent() {
@@ -675,27 +701,23 @@ impl AppState {
         let mut list = Vec::new();
         let _ = std::fs::create_dir_all(&presets_dir);
         if let Ok(entries) = std::fs::read_dir(&presets_dir) {
-            for entry in entries {
-                if let Ok(entry) = entry {
-                    let path = entry.path();
-                    if path.is_file() && path.extension().map_or(false, |ext| ext == "json") {
-                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                            if let Some(clean_name) = sanitize_preset_name(stem) {
-                                if clean_name != stem {
-                                    let new_path =
-                                        path.with_file_name(format!("{}.json", clean_name));
-                                    let _ = std::fs::rename(&path, &new_path);
-                                    list.push(clean_name);
-                                } else {
-                                    list.push(stem.to_string());
-                                }
-                            }
-                        }
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() && path.extension().is_some_and(|ext| ext == "json")
+                    && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                    && let Some(clean_name) = sanitize_preset_name(stem)
+                {
+                    if clean_name != stem {
+                        let new_path = path.with_file_name(format!("{}.json", clean_name));
+                        let _ = std::fs::rename(&path, &new_path);
+                        list.push(clean_name);
+                    } else {
+                        list.push(stem.to_string());
                     }
                 }
             }
         }
-        list.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        list.sort_by_key(|a| a.to_lowercase());
         self.presets = list;
     }
 
@@ -1037,8 +1059,14 @@ impl AppState {
         if let Ok(mut table) = BIND_TABLE.write() {
             table.clear();
             for feature in &self.features {
-                if let Some(key) = feature.bind_key {
-                    table.insert(key, feature.id);
+                if let Some(key) = feature.bind_key
+                    && let Some(existing) = table.insert(key, feature.id)
+                    && existing != feature.id
+                {
+                    warn!(
+                        "Bind key {:?} assigned to both {:?} and {:?}; {:?} wins",
+                        key, existing, feature.id, feature.id
+                    );
                 }
             }
         }

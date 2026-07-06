@@ -16,6 +16,10 @@ pub static MOUSE_HOOK_TX: OnceLock<mpsc::Sender<WorkerMessage>> = OnceLock::new(
 pub static MOUSE_HOOK_STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
 pub static MOUSE_HOOK_INPUT: OnceLock<InputState> = OnceLock::new();
 
+/// Low-level mouse hook callback. Must only be registered via `SetWindowsHookExW`.
+///
+/// # Safety
+/// `l_param` must be a valid pointer to `MSLLHOOKSTRUCT` when `n_code >= 0`.
 pub unsafe extern "system" fn low_level_mouse_proc(
     n_code: i32,
     w_param: WPARAM,
@@ -77,6 +81,17 @@ pub unsafe extern "system" fn low_level_mouse_proc(
 }
 
 // dispatches a mouse button bind through the worker channel
+/// Mouse4/5 are handled exclusively by the low-level mouse hook.
+/// ShiftToggle on Shift keys is handled by the shift polling loop (rdev misses modifiers).
+fn rdev_should_defer(bind_key: BindKey, feature_id: FeatureId) -> bool {
+    matches!(bind_key, BindKey::Mouse4 | BindKey::Mouse5)
+        || (feature_id == FeatureId::ShiftToggle
+            && matches!(
+                bind_key,
+                BindKey::Keyboard(Key::ShiftLeft) | BindKey::Keyboard(Key::ShiftRight)
+            ))
+}
+
 pub fn handle_mouse_bind(bind_key: BindKey) {
     if !is_game_focused() {
         return;
@@ -192,6 +207,10 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
     }
 }
 
+/// Low-level keyboard hook callback. Must only be registered via `SetWindowsHookExW`.
+///
+/// # Safety
+/// `l_param` must be a valid pointer to `KBDLLHOOKSTRUCT` when `n_code >= 0`.
 pub unsafe extern "system" fn low_level_keyboard_proc(
     n_code: i32,
     w_param: WPARAM,
@@ -394,25 +413,29 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             let shift_down = input_mod_poll.is_shift_down();
             let all_disabled = input_mod_poll.are_all_macros_disabled();
 
-            if is_game_focused() && !all_disabled {
-                if shift_down && !prev_shift {
-                    let is_shift_toggle_bound_and_enabled = {
-                        if let Ok(table) = BIND_TABLE.read() {
-                            if let Some(&feature_id) = table.get(&BindKey::Keyboard(Key::ShiftLeft))
-                            {
-                                feature_id == FeatureId::ShiftToggle
-                                    && GLOBAL_STATE.feature_enabled[FeatureId::ShiftToggle as usize]
-                                        .load(Ordering::SeqCst)
-                            } else {
-                                false
-                            }
-                        } else {
-                            false
-                        }
-                    };
-                    if is_shift_toggle_bound_and_enabled {
-                        let _ = worker_tx_mod.send(WorkerMessage::ShiftToggle);
+            if is_game_focused()
+                && !all_disabled
+                && shift_down
+                && !prev_shift
+            {
+                let is_shift_toggle_bound_and_enabled = {
+                    if let Ok(table) = BIND_TABLE.read() {
+                        [Key::ShiftLeft, Key::ShiftRight].iter().any(|&shift_key| {
+                            table
+                                .get(&BindKey::Keyboard(shift_key))
+                                .is_some_and(|&feature_id| {
+                                    feature_id == FeatureId::ShiftToggle
+                                        && GLOBAL_STATE.feature_enabled
+                                            [FeatureId::ShiftToggle as usize]
+                                            .load(Ordering::SeqCst)
+                                })
+                        })
+                    } else {
+                        false
                     }
+                };
+                if is_shift_toggle_bound_and_enabled {
+                    let _ = worker_tx_mod.send(WorkerMessage::ShiftToggle);
                 }
             }
 
@@ -591,10 +614,13 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 return Some(event);
             }
 
-            if let EventType::ButtonPress(b) = event.event_type {
-                if b == rdev::Button::Left || b == rdev::Button::Right {
-                    return Some(event);
-                }
+            if let EventType::ButtonPress(b) = event.event_type
+                && (b == rdev::Button::Left
+                    || b == rdev::Button::Right
+                    || b == rdev::Button::Unknown(4)
+                    || b == rdev::Button::Unknown(5))
+            {
+                return Some(event);
             }
 
             // Check if game is focused before handling hotkeys
@@ -605,8 +631,6 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             let matched_key = match event.event_type {
                 EventType::KeyPress(k) => Some(BindKey::Keyboard(k)),
                 EventType::ButtonPress(rdev::Button::Middle) => Some(BindKey::MouseMiddle),
-                EventType::ButtonPress(rdev::Button::Unknown(4)) => Some(BindKey::Mouse4),
-                EventType::ButtonPress(rdev::Button::Unknown(5)) => Some(BindKey::Mouse5),
                 _ => None,
             };
 
@@ -620,6 +644,10 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 };
 
                 if let Some(feature_id) = matched_feature {
+                    if rdev_should_defer(key, feature_id) {
+                        return Some(event);
+                    }
+
                     let is_enabled =
                         GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst);
                     if is_enabled {

@@ -9,6 +9,29 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+struct BlockInputGuard(bool);
+
+impl BlockInputGuard {
+    fn new(enabled: bool) -> Self {
+        if enabled {
+            unsafe {
+                let _ = BlockInput(TRUE);
+            }
+        }
+        Self(enabled)
+    }
+}
+
+impl Drop for BlockInputGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe {
+                let _ = BlockInput(FALSE);
+            }
+        }
+    }
+}
+
 // Worker thread messages for feature execution
 pub enum WorkerMessage {
     ShiftToggle,
@@ -233,37 +256,19 @@ impl Worker {
     }
 
     pub fn tips_skip(x: i32, w: i32, y_abs: i32, options: AdvancedOptions) {
-        if options.navigation_block_input {
-            unsafe {
-                let _ = BlockInput(TRUE);
-            }
-        }
+        let _block = BlockInputGuard::new(options.navigation_block_input);
         move_mouse(x + w / 2, y_abs);
         thread::sleep(Duration::from_millis(options.restart_settle_delay_ms));
         send_mouse_click();
-        if options.navigation_block_input {
-            unsafe {
-                let _ = BlockInput(FALSE);
-            }
-        }
     }
 
     pub fn restart(x: i32, w: i32, y_abs: i32, options: AdvancedOptions) {
-        if options.navigation_block_input {
-            unsafe {
-                let _ = BlockInput(TRUE);
-            }
-        }
+        let _block = BlockInputGuard::new(options.navigation_block_input);
         send_key_tap(0x01);
         thread::sleep(Duration::from_millis(options.restart_key_delay_ms));
         move_mouse(x + w / 2, y_abs);
         thread::sleep(Duration::from_millis(options.restart_settle_delay_ms));
         send_mouse_click();
-        if options.navigation_block_input {
-            unsafe {
-                let _ = BlockInput(FALSE);
-            }
-        }
     }
 
     pub fn no_fall_damage(options: AdvancedOptions) {
@@ -300,7 +305,6 @@ impl Worker {
         send_key_tap(0x01);
     }
 
-    #[allow(dead_code)]
     pub fn gangsta_grip(digit: u32, options: AdvancedOptions) {
         send_mouse_hold(DoubleClickButton::Left, true);
         thread::sleep(Duration::from_millis(options.gangsta_grip_step_delay_ms));

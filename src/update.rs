@@ -1,6 +1,6 @@
-use log::warn;
+use log::{error, warn};
 use sha2::Digest;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 
 pub struct UpdateState {
@@ -48,6 +48,16 @@ pub fn is_version_newer(new: &str, current: &str) -> bool {
         }
     }
     false
+}
+
+fn lock_update(state: &Arc<Mutex<UpdateState>>) -> Option<MutexGuard<'_, UpdateState>> {
+    match state.lock() {
+        Ok(guard) => Some(guard),
+        Err(poisoned) => {
+            error!("Update state mutex poisoned, recovering");
+            Some(poisoned.into_inner())
+        }
+    }
 }
 
 pub fn init_state() -> Arc<Mutex<UpdateState>> {
@@ -99,17 +109,17 @@ pub fn check_for_updates() {
                 .assets
                 .iter()
                 .find(|a| a.name == "nztool_oar.exe.sha256");
-            if let Some(exe) = exe_asset {
-                if let Ok(mut s) = state.lock() {
-                    s.has_update = true;
-                    s.new_version = release.tag_name.clone();
-                    s.download_url = exe.browser_download_url.clone();
-                    s.sha256_url = sha_asset
-                        .map(|a| a.browser_download_url.clone())
-                        .unwrap_or_default();
-                    s.status = format!("New version {} is available!", release.tag_name);
-                    s.body = release.body.clone();
-                }
+            if let Some(exe) = exe_asset
+                && let Some(mut s) = lock_update(&state)
+            {
+                s.has_update = true;
+                s.new_version = release.tag_name.clone();
+                s.download_url = exe.browser_download_url.clone();
+                s.sha256_url = sha_asset
+                    .map(|a| a.browser_download_url.clone())
+                    .unwrap_or_default();
+                s.status = format!("New version {} is available!", release.tag_name);
+                s.body = release.body.clone();
             }
         }
     });
@@ -119,7 +129,9 @@ pub fn start_update() {
     let state = init_state();
     thread::spawn(move || {
         let (download_url, sha256_url) = {
-            let mut s = state.lock().unwrap();
+            let Some(mut s) = lock_update(&state) else {
+                return;
+            };
             s.in_progress = true;
             s.status = "Downloading update...".to_string();
             (s.download_url.clone(), s.sha256_url.clone())
@@ -129,34 +141,37 @@ pub fn start_update() {
         if !sha256_url.is_empty() {
             match ureq::get(&sha256_url).call() {
                 Ok(r) => {
-                    if let Ok(text) = r.into_string() {
-                        if let Some(hash) = text.split_whitespace().next() {
-                            expected_hash = hash.trim().to_lowercase();
-                        }
+                    if let Ok(text) = r.into_string()
+                        && let Some(hash) = text.split_whitespace().next()
+                    {
+                        expected_hash = hash.trim().to_lowercase();
                     }
                 }
                 Err(e) => {
-                    let mut s = state.lock().unwrap();
-                    s.status = format!("Failed to download checksum: {:?}", e);
-                    s.in_progress = false;
+                    if let Some(mut s) = lock_update(&state) {
+                        s.status = format!("Failed to download checksum: {:?}", e);
+                        s.in_progress = false;
+                    }
                     return;
                 }
             }
         }
 
         if expected_hash.is_empty() {
-            let mut s = state.lock().unwrap();
-            s.status = "Missing or invalid update checksum".to_string();
-            s.in_progress = false;
+            if let Some(mut s) = lock_update(&state) {
+                s.status = "Missing or invalid update checksum".to_string();
+                s.in_progress = false;
+            }
             return;
         }
 
         let response = match ureq::get(&download_url).call() {
             Ok(r) => r,
             Err(e) => {
-                let mut s = state.lock().unwrap();
-                s.status = format!("Download failed: {:?}", e);
-                s.in_progress = false;
+                if let Some(mut s) = lock_update(&state) {
+                    s.status = format!("Download failed: {:?}", e);
+                    s.in_progress = false;
+                }
                 return;
             }
         };
@@ -164,9 +179,10 @@ pub fn start_update() {
         let mut bytes = Vec::new();
         use std::io::Read;
         if let Err(e) = response.into_reader().read_to_end(&mut bytes) {
-            let mut s = state.lock().unwrap();
-            s.status = format!("Failed to read data: {:?}", e);
-            s.in_progress = false;
+            if let Some(mut s) = lock_update(&state) {
+                s.status = format!("Failed to read data: {:?}", e);
+                s.in_progress = false;
+            }
             return;
         }
 
@@ -175,18 +191,20 @@ pub fn start_update() {
         let calculated_hash = format!("{:x}", hasher.finalize());
 
         if calculated_hash != expected_hash {
-            let mut s = state.lock().unwrap();
-            s.status = "Integrity check failed: checksum mismatch".to_string();
-            s.in_progress = false;
+            if let Some(mut s) = lock_update(&state) {
+                s.status = "Integrity check failed: checksum mismatch".to_string();
+                s.in_progress = false;
+            }
             return;
         }
 
         let exe_path = match std::env::current_exe() {
             Ok(p) => p,
             Err(e) => {
-                let mut s = state.lock().unwrap();
-                s.status = format!("Failed to get current exe path: {:?}", e);
-                s.in_progress = false;
+                if let Some(mut s) = lock_update(&state) {
+                    s.status = format!("Failed to get current exe path: {:?}", e);
+                    s.in_progress = false;
+                }
                 return;
             }
         };
@@ -199,17 +217,19 @@ pub fn start_update() {
         }
 
         if let Err(e) = std::fs::rename(&exe_path, &old_path) {
-            let mut s = state.lock().unwrap();
-            s.status = format!("Failed to rename current exe: {:?}", e);
-            s.in_progress = false;
+            if let Some(mut s) = lock_update(&state) {
+                s.status = format!("Failed to rename current exe: {:?}", e);
+                s.in_progress = false;
+            }
             return;
         }
 
         if let Err(e) = std::fs::write(&exe_path, bytes) {
             let _ = std::fs::rename(&old_path, &exe_path);
-            let mut s = state.lock().unwrap();
-            s.status = format!("Failed to write new exe: {:?}", e);
-            s.in_progress = false;
+            if let Some(mut s) = lock_update(&state) {
+                s.status = format!("Failed to write new exe: {:?}", e);
+                s.in_progress = false;
+            }
             return;
         }
 

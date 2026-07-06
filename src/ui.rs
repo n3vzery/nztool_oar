@@ -75,7 +75,6 @@ const TOGGLE_WIDTH: f32 = 36.0;
 const LABEL_WIDTH: f32 = 128.0;
 const CONTROL_GAP: f32 = 6.0;
 
-
 pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let desired_size = egui::vec2(TOGGLE_WIDTH, 22.0);
     let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
@@ -86,17 +85,17 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
     if ui.is_rect_visible(rect) {
         let how_on = ui.ctx().animate_bool_with_time(response.id, *on, 0.15);
-        
+
         let off_bg = egui::Color32::from_rgb(0x2a, 0x2a, 0x2a); // OFF #2A2A2A
-        let on_bg  = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0); // ON #F0F0F0
-        
+        let on_bg = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0); // ON #F0F0F0
+
         let r = (off_bg.r() as f32 * (1.0 - how_on) + on_bg.r() as f32 * how_on) as u8;
         let g = (off_bg.g() as f32 * (1.0 - how_on) + on_bg.g() as f32 * how_on) as u8;
         let b = (off_bg.b() as f32 * (1.0 - how_on) + on_bg.b() as f32 * how_on) as u8;
         let bg_color = egui::Color32::from_rgb(r, g, b);
 
         let radius = 0.5 * rect.height();
-        
+
         // Subtle white glow on ON state only
         if how_on > 0.05 {
             let glow_alpha = (how_on * 20.0) as u8;
@@ -108,14 +107,15 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
                 egui::Stroke::NONE,
             );
         }
-        
-        ui.painter().rect(rect, radius, bg_color, egui::Stroke::NONE);
-        
+
+        ui.painter()
+            .rect(rect, radius, bg_color, egui::Stroke::NONE);
+
         // The circle slider inside
         let circle_radius = radius - 2.0;
         let circle_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
         let center = egui::pos2(circle_x, rect.center().y);
-        
+
         // OFF knob: #888888, ON knob: #161616
         let off_knob = egui::Color32::from_rgb(0x88, 0x88, 0x88);
         let on_knob = egui::Color32::from_rgb(0x16, 0x16, 0x16);
@@ -123,8 +123,9 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         let kg = (off_knob.g() as f32 * (1.0 - how_on) + on_knob.g() as f32 * how_on) as u8;
         let kb = (off_knob.b() as f32 * (1.0 - how_on) + on_knob.b() as f32 * how_on) as u8;
         let knob_color = egui::Color32::from_rgb(kr, kg, kb);
-        
-        ui.painter().circle_filled(center, circle_radius, knob_color);
+
+        ui.painter()
+            .circle_filled(center, circle_radius, knob_color);
     }
     response
 }
@@ -134,12 +135,16 @@ pub fn custom_toggle(on: &mut bool) -> impl egui::Widget + '_ {
 }
 
 /// Renders a card container with strict padding and border
-pub fn section_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub fn section_card<R>(
+    ui: &mut egui::Ui,
+    title: &str,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let card_id = ui.make_persistent_id(title);
     let rect: Option<egui::Rect> = ui.data(|d| d.get_temp(card_id));
-    let hovered = rect.map_or(false, |r| ui.rect_contains_pointer(r));
+    let hovered = rect.is_some_and(|r| ui.rect_contains_pointer(r));
     let hovered_t = ui.ctx().animate_bool_with_time(card_id, hovered, 0.12);
-    
+
     let normal_stroke = egui::Color32::from_rgb(0x2a, 0x2a, 0x2a); // #2A2A2A
     let hover_stroke = egui::Color32::from_rgb(0x44, 0x44, 0x44); // Slightly brighter gray #444444
     let stroke_color = lerp_color(normal_stroke, hover_stroke, hovered_t);
@@ -168,19 +173,21 @@ pub fn section_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce
                         .strong(), // SemiBold weight via strong()
                 );
                 // Accent line (70px x 2px) in gray
-                let (line_rect, _) = ui.allocate_exact_size(egui::vec2(70.0, 2.0), egui::Sense::hover());
-                ui.painter().rect_filled(line_rect, 0.0, egui::Color32::from_rgb(0x88, 0x88, 0x88)); // #888888
+                let (line_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(70.0, 2.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(line_rect, 0.0, egui::Color32::from_rgb(0x88, 0x88, 0x88)); // #888888
             });
         });
-        
+
         ui.add_space(6.0); // Space between header and rows (reduced from 8.0)
-        
+
         // Tight vertical gap between rows inside a card
         ui.spacing_mut().item_spacing.y = 1.0;
-        
+
         add_contents(ui)
     });
-    
+
     ui.data_mut(|d| d.insert_temp(card_id, inner_response.response.rect));
     inner_response.inner
 }
@@ -189,25 +196,28 @@ pub fn section_card<R>(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce
 pub fn keybind_field(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let desired_size = egui::vec2(KEYBIND_WIDTH, 26.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
-    
+
     if ui.is_rect_visible(rect) {
-        let hover_t = ui.ctx().animate_bool_with_time(response.id, response.hovered(), 0.12);
-        
+        let hover_t = ui
+            .ctx()
+            .animate_bool_with_time(response.id, response.hovered(), 0.12);
+
         let bg = egui::Color32::from_rgb(32, 32, 32); // #202020
         let stroke_color = lerp_color(
             egui::Color32::from_rgb(0x33, 0x33, 0x33), // #333333 normal
             egui::Color32::from_rgb(0xf0, 0xf0, 0xf0), // #F0F0F0 hover
-            hover_t
+            hover_t,
         );
-        ui.painter().rect(rect, 6.0, bg, egui::Stroke::new(1.0, stroke_color));
-        
+        ui.painter()
+            .rect(rect, 6.0, bg, egui::Stroke::new(1.0, stroke_color));
+
         let display_text = if text.is_empty() { "bind" } else { text };
         let text_color = if text.is_empty() {
             egui::Color32::from_rgb(120, 120, 120)
         } else {
             egui::Color32::WHITE
         };
-        
+
         // Center text perfectly horizontally and vertically using Align2::CENTER_CENTER
         ui.painter().text(
             rect.center(),
@@ -224,18 +234,21 @@ pub fn keybind_field(ui: &mut egui::Ui, text: &str) -> egui::Response {
 pub fn reset_button(ui: &mut egui::Ui) -> egui::Response {
     let desired_size = egui::vec2(24.0, 24.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
-    
+
     if ui.is_rect_visible(rect) {
-        let hover_t = ui.ctx().animate_bool_with_time(response.id, response.hovered(), 0.12);
-        
+        let hover_t = ui
+            .ctx()
+            .animate_bool_with_time(response.id, response.hovered(), 0.12);
+
         let bg = egui::Color32::from_rgb(34, 34, 34); // #222222
         let stroke_color = lerp_color(
-            egui::Color32::TRANSPARENT, // no border normally
+            egui::Color32::TRANSPARENT,                // no border normally
             egui::Color32::from_rgb(0xf0, 0xf0, 0xf0), // #F0F0F0 hover
-            hover_t
+            hover_t,
         );
-        ui.painter().rect(rect, 4.0, bg, egui::Stroke::new(1.0, stroke_color));
-        
+        ui.painter()
+            .rect(rect, 4.0, bg, egui::Stroke::new(1.0, stroke_color));
+
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -247,35 +260,49 @@ pub fn reset_button(ui: &mut egui::Ui) -> egui::Response {
     response
 }
 
-pub fn settings_row<R>(ui: &mut egui::Ui, label: &str, add_widget: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub fn settings_row<R>(
+    ui: &mut egui::Ui,
+    label: &str,
+    add_widget: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     let desired_size = egui::vec2(ui.available_width(), ROW_HEIGHT);
     let (rect, _response) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
-    
+
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |row_ui| {
         // Label on the left
-        row_ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |left_ui| {
-            left_ui.add_sized(
-                egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
-                egui::Label::new(
-                    egui::RichText::new(label)
-                        .color(egui::Color32::from_rgb(169, 169, 169))
-                        .size(12.0)
-                )
-            );
-        });
-        
+        row_ui.allocate_new_ui(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |left_ui| {
+                left_ui.add_sized(
+                    egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
+                    egui::Label::new(
+                        egui::RichText::new(label)
+                            .color(egui::Color32::from_rgb(169, 169, 169))
+                            .size(12.0),
+                    ),
+                );
+            },
+        );
+
         // Widget on the right
-        row_ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)), |right_ui| {
-            add_widget(right_ui)
-        })
-    }).inner.inner
+        row_ui.allocate_new_ui(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |right_ui| add_widget(right_ui),
+        )
+    })
+    .inner
+    .inner
 }
 
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let btn = egui::Button::new(
         egui::RichText::new(text)
             .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d)) // dark text
-            .strong()
+            .strong(),
     )
     .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)) // white/light gray fill
     .rounding(6.0);
@@ -288,52 +315,60 @@ pub struct RowAction {
 }
 
 /// Renders a full feature row enforcing exact 4-column alignment
-pub fn feature_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    bind_text: &str,
-    is_on: &mut bool,
-) -> RowAction {
+pub fn feature_row(ui: &mut egui::Ui, label: &str, bind_text: &str, is_on: &mut bool) -> RowAction {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         egui::Sense::hover(),
     );
-    
-    let mut action = RowAction { bind_clicked: false, reset_clicked: false };
-    
+
+    let mut action = RowAction {
+        bind_clicked: false,
+        reset_clicked: false,
+    };
+
     // Create an explicit UI area for the row
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |row_ui| {
         // Draw the label firmly on the left
-        row_ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |left_ui| {
-            left_ui.add_sized(
-                egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
-                egui::Label::new(
-                    egui::RichText::new(label)
-                        .color(egui::Color32::from_rgb(169, 169, 169)) // #A9A9A9
-                        .size(12.0),
-                )
-            );
-        });
-        
+        row_ui.allocate_new_ui(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |left_ui| {
+                left_ui.add_sized(
+                    egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
+                    egui::Label::new(
+                        egui::RichText::new(label)
+                            .color(egui::Color32::from_rgb(169, 169, 169)) // #A9A9A9
+                            .size(12.0),
+                    ),
+                );
+            },
+        );
+
         // Draw the controls firmly on the right
-        row_ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)), |right_ui| {
-            // Toggle
-            right_ui.add(custom_toggle(is_on));
-            right_ui.add_space(CONTROL_GAP);
-            
-            // Reset Button
-            if reset_button(right_ui).clicked() {
-                action.reset_clicked = true;
-            }
-            right_ui.add_space(CONTROL_GAP);
-            
-            // Keybind
-            if keybind_field(right_ui, bind_text).clicked() {
-                action.bind_clicked = true;
-            }
-        });
+        row_ui.allocate_new_ui(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            |right_ui| {
+                // Toggle
+                right_ui.add(custom_toggle(is_on));
+                right_ui.add_space(CONTROL_GAP);
+
+                // Reset Button
+                if reset_button(right_ui).clicked() {
+                    action.reset_clicked = true;
+                }
+                right_ui.add_space(CONTROL_GAP);
+
+                // Keybind
+                if keybind_field(right_ui, bind_text).clicked() {
+                    action.bind_clicked = true;
+                }
+            },
+        );
     });
-    
+
     action
 }
 pub fn render_feature_group(
@@ -349,7 +384,7 @@ pub fn render_feature_group(
                 if let Some(i) = s.features.iter().position(|f| f.id == feature_id) {
                     let label = format!("{}:", s.features[i].name);
                     let mut is_on = s.features[i].enabled;
-                    
+
                     let bind_text = if s.features[i].selecting {
                         "...".to_string()
                     } else if let Some(k) = s.features[i].bind_key {
@@ -357,43 +392,55 @@ pub fn render_feature_group(
                     } else {
                         "".to_string()
                     };
-                    
+
                     let prev_enabled = is_on;
-                    
+
                     let action = feature_row(ui, &label, &bind_text, &mut is_on);
-                    
+
                     if action.bind_clicked {
                         s.features[i].selecting = true;
                         bind_clicked_feature = Some(feature_id);
                     }
-                    
+
                     if action.reset_clicked {
-                        if s.features[i].id == FeatureId::ShiftToggle { s.release_shift(); }
+                        if s.features[i].id == FeatureId::ShiftToggle {
+                            s.release_shift();
+                        }
                         if s.features[i].id == FeatureId::KeepItemClicker {
                             InputState.set_lmb_hold_active(false);
-                            crate::worker::send_mouse_hold(s.advanced_options.keep_item_button, false);
+                            crate::worker::send_mouse_hold(
+                                s.advanced_options.keep_item_button,
+                                false,
+                            );
                         }
                         s.features[i].bind_key = None;
                         s.features[i].enabled = false;
                         s.features[i].selecting = false;
-                        let _ = s.save_config();
+                        s.save_config_logged();
                     }
-                    
+
                     if is_on != prev_enabled {
                         s.features[i].enabled = is_on;
                         if s.features[i].bind_key.is_none() {
                             s.features[i].enabled = false;
                         } else if !s.features[i].enabled {
-                            if s.features[i].id == FeatureId::ShiftToggle { s.release_shift(); }
+                            if s.features[i].id == FeatureId::ShiftToggle {
+                                s.release_shift();
+                            }
                             if s.features[i].id == FeatureId::KeepItemClicker {
                                 InputState.set_lmb_hold_active(false);
-                                crate::worker::send_mouse_hold(s.advanced_options.keep_item_button, false);
+                                crate::worker::send_mouse_hold(
+                                    s.advanced_options.keep_item_button,
+                                    false,
+                                );
                             }
                             if s.features[i].id == FeatureId::ToggleAllMacros {
-                                GLOBAL_STATE.all_macros_disabled.store(false, Ordering::SeqCst);
+                                GLOBAL_STATE
+                                    .all_macros_disabled
+                                    .store(false, Ordering::SeqCst);
                             }
                         }
-                        let _ = s.save_config();
+                        s.save_config_logged();
                     }
                 }
             }
@@ -412,6 +459,8 @@ pub struct KeyBindApp {
     pub prev_mouse4: bool,
     pub prev_mouse5: bool,
     pub active_tab: usize,
+    pub bind_conflict_message: Option<String>,
+    pub visuals_initialized: bool,
 }
 
 impl KeyBindApp {
@@ -426,8 +475,38 @@ impl KeyBindApp {
             prev_mouse4: false,
             prev_mouse5: false,
             active_tab: 0,
+            bind_conflict_message: None,
+            visuals_initialized: false,
         }
     }
+}
+
+fn apply_dark_theme(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
+    visuals.panel_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
+
+    let r6 = egui::Rounding::same(6.0);
+    visuals.widgets.noninteractive.rounding = r6;
+    visuals.widgets.inactive.rounding = r6;
+    visuals.widgets.hovered.rounding = r6;
+    visuals.widgets.active.rounding = r6;
+    visuals.widgets.open.rounding = r6;
+
+    visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
+    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(0x23, 0x23, 0x23);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(0x2d, 0x2d, 0x2d);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0);
+
+    visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(0x33, 0x33, 0x33));
+    visuals.widgets.hovered.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(0x88, 0x88, 0x88));
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::BLACK);
+
+    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(240, 240, 240, 80);
+
+    ctx.set_visuals(visuals);
 }
 
 impl Drop for KeyBindApp {
@@ -538,54 +617,54 @@ impl eframe::App for KeyBindApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        if let Some(state_lock) = UPDATE_STATE.get() {
-            if let Ok(mut update) = state_lock.lock() {
-                if update.has_update && !update.skipped {
-                    let mut is_open = true;
-                    egui::Window::new("Update Available")
-                        .collapsible(false)
-                        .resizable(false)
-                        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                        .open(&mut is_open)
-                        .show(ctx, |ui| {
-                            ui.label(format!(
-                                "A new update ({}) is available. Do you want to update?",
-                                update.new_version
-                            ));
-                            ui.add_space(8.0);
+        if let Some(state_lock) = UPDATE_STATE.get()
+            && let Ok(mut update) = state_lock.lock()
+            && update.has_update
+            && !update.skipped
+        {
+            let mut is_open = true;
+            egui::Window::new("Update Available")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut is_open)
+                .show(ctx, |ui| {
+                    ui.label(format!(
+                        "A new update ({}) is available. Do you want to update?",
+                        update.new_version
+                    ));
+                    ui.add_space(8.0);
 
-                            if let Some(body) = &update.body {
-                                ui.label("Release Notes:");
-                                egui::ScrollArea::vertical()
-                                    .max_height(200.0)
-                                    .show(ui, |ui| {
-                                        render_markdown(ui, body);
-                                    });
-                                ui.add_space(8.0);
+                    if let Some(body) = &update.body {
+                        ui.label("Release Notes:");
+                        egui::ScrollArea::vertical()
+                            .max_height(200.0)
+                            .show(ui, |ui| {
+                                render_markdown(ui, body);
+                            });
+                        ui.add_space(8.0);
+                    }
+
+                    if update.in_progress {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(&update.status);
+                        });
+                    } else {
+                        ui.label(&update.status);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("Update").clicked() {
+                                start_update();
                             }
-
-                            if update.in_progress {
-                                ui.horizontal(|ui| {
-                                    ui.spinner();
-                                    ui.label(&update.status);
-                                });
-                            } else {
-                                ui.label(&update.status);
-                                ui.add_space(8.0);
-                                ui.horizontal(|ui| {
-                                    if ui.button("Update").clicked() {
-                                        start_update();
-                                    }
-                                    if ui.button("Skip").clicked() {
-                                        update.skipped = true;
-                                    }
-                                });
+                            if ui.button("Skip").clicked() {
+                                update.skipped = true;
                             }
                         });
-                    if !is_open {
-                        update.skipped = true;
                     }
-                }
+                });
+            if !is_open {
+                update.skipped = true;
             }
         }
 
@@ -666,38 +745,26 @@ impl eframe::App for KeyBindApp {
             self.prev_mouse5 = mouse5_down;
 
             if let Some(bk) = new_bind {
-                s.features[idx].bind_key = Some(bk);
-                s.features[idx].selecting = false;
-                let _ = s.save_config();
+                let feature_id = s.features[idx].id;
+                if let Some(conflict) = s.find_bind_owner(bk, feature_id) {
+                    self.bind_conflict_message = Some(format!(
+                        "Bind {:?} is already used by {:?}",
+                        bk, conflict
+                    ));
+                    s.features[idx].selecting = false;
+                } else {
+                    self.bind_conflict_message = None;
+                    s.features[idx].bind_key = Some(bk);
+                    s.features[idx].selecting = false;
+                    s.save_config_logged();
+                }
             }
         }
 
-        let mut visuals = egui::Visuals::dark();
-        visuals.window_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d); // #0d0d0d
-        visuals.panel_fill  = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d); // #0d0d0d
-
-        // 6px rounding everywhere
-        let r6 = egui::Rounding::same(6.0);
-        visuals.widgets.noninteractive.rounding = r6;
-        visuals.widgets.inactive.rounding = r6;
-        visuals.widgets.hovered.rounding  = r6;
-        visuals.widgets.active.rounding   = r6;
-        visuals.widgets.open.rounding     = r6;
-
-        // Widget fill / stroke
-        visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
-        visuals.widgets.inactive.bg_fill   = egui::Color32::from_rgb(0x23, 0x23, 0x23);   // #232323
-        visuals.widgets.hovered.bg_fill    = egui::Color32::from_rgb(0x2d, 0x2d, 0x2d);   // #2D2D2D
-        visuals.widgets.active.bg_fill     = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0);   // #F0F0F0 active
-
-        visuals.widgets.inactive.bg_stroke  = egui::Stroke::new(1.0, egui::Color32::from_rgb(0x33, 0x33, 0x33)); // #333333
-        visuals.widgets.hovered.bg_stroke   = egui::Stroke::new(1.0, egui::Color32::from_rgb(0x88, 0x88, 0x88)); // #888888
-        visuals.widgets.active.fg_stroke    = egui::Stroke::new(1.0, egui::Color32::BLACK);
-
-        // Selection (text cursor, etc.)
-        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(240, 240, 240, 80);
-
-        ctx.set_visuals(visuals);
+        if !self.visuals_initialized {
+            apply_dark_theme(ctx);
+            self.visuals_initialized = true;
+        }
 
         // Sidebar: 70px icon-only nav
         let sidebar_bg = egui::Color32::from_rgb(24, 24, 24); // #181818
@@ -714,14 +781,11 @@ impl eframe::App for KeyBindApp {
                     [rect.right_top(), rect.right_bottom()],
                     egui::Stroke::new(1.0, sidebar_border),
                 );
-                
+
                 ui.add_space(20.0);
 
                 // Nav icons: (emoji icon, tooltip)
-                let tabs: &[(&str, &str)] = &[
-                    ("🏠",  "Main"),
-                    ("⚙",  "Advanced"),
-                ];
+                let tabs: &[(&str, &str)] = &[("🏠", "Main"), ("⚙", "Advanced")];
 
                 for (i, (icon, _label)) in tabs.iter().enumerate() {
                     let is_active = self.active_tab == i;
@@ -730,46 +794,68 @@ impl eframe::App for KeyBindApp {
                     } else {
                         egui::Color32::from_rgb(120, 120, 120) // Gray icon
                     };
-                    
+
                     ui.add_space(8.0);
 
                     // Row container
-                    let (row_rect, row_response) = ui.allocate_exact_size(
-                        egui::vec2(SIDEBAR_WIDTH, 44.0),
-                        egui::Sense::click(),
-                    );
+                    let (row_rect, row_response) = ui
+                        .allocate_exact_size(egui::vec2(SIDEBAR_WIDTH, 44.0), egui::Sense::click());
                     if row_response.clicked() {
                         self.active_tab = i;
                     }
-                    
+
                     // Active Background & Glow & Hover Animation
-                    let button_rect = egui::Rect::from_center_size(
-                        row_rect.center(),
-                        egui::vec2(52.0, 40.0),
+                    let button_rect =
+                        egui::Rect::from_center_size(row_rect.center(), egui::vec2(52.0, 40.0));
+
+                    let hover_t = ui.ctx().animate_bool_with_time(
+                        row_response.id,
+                        row_response.hovered(),
+                        0.12,
                     );
-                    
-                    let hover_t = ui.ctx().animate_bool_with_time(row_response.id, row_response.hovered(), 0.12);
-                    let active_t = ui.ctx().animate_bool_with_time(ui.make_persistent_id(format!("tab_active_{}", i)), is_active, 0.12);
-                    
+                    let active_t = ui.ctx().animate_bool_with_time(
+                        ui.make_persistent_id(format!("tab_active_{}", i)),
+                        is_active,
+                        0.12,
+                    );
+
                     if active_t > 0.0 {
                         ui.painter().rect_filled(
                             button_rect,
                             10.0, // 10px rounded rect
-                            egui::Color32::from_rgba_unmultiplied(240, 240, 240, (20.0 * active_t) as u8),
+                            egui::Color32::from_rgba_unmultiplied(
+                                240,
+                                240,
+                                240,
+                                (20.0 * active_t) as u8,
+                            ),
                         );
                         ui.painter().rect_stroke(
                             button_rect,
                             10.0,
-                            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(240, 240, 240, (40.0 * active_t) as u8)),
+                            egui::Stroke::new(
+                                1.0,
+                                egui::Color32::from_rgba_unmultiplied(
+                                    240,
+                                    240,
+                                    240,
+                                    (40.0 * active_t) as u8,
+                                ),
+                            ),
                         );
                     } else if hover_t > 0.0 {
                         ui.painter().rect_filled(
                             button_rect,
                             10.0,
-                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, (10.0 * hover_t) as u8),
+                            egui::Color32::from_rgba_unmultiplied(
+                                255,
+                                255,
+                                255,
+                                (10.0 * hover_t) as u8,
+                            ),
                         );
                     }
-                    
+
                     // Icon centered in row
                     let icon_galley = ui.painter().layout_no_wrap(
                         icon.to_string(),
@@ -786,27 +872,33 @@ impl eframe::App for KeyBindApp {
                 // Bottom: version + watermark
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                     ui.add_space(4.0);
-                    
+
                     // Watermark (single horizontal row)
                     ui.horizontal(|ui| {
                         ui.add_space(11.0); // manual centering offset for sidebar
                         ui.spacing_mut().item_spacing.x = 3.0;
-                        ui.label(egui::RichText::new("by").color(egui::Color32::from_rgb(80, 80, 80)).size(10.0));
+                        ui.label(
+                            egui::RichText::new("by")
+                                .color(egui::Color32::from_rgb(80, 80, 80))
+                                .size(10.0),
+                        );
                         ui.hyperlink_to(
-                            egui::RichText::new("n3vzery").color(egui::Color32::from_rgb(120, 120, 120)).size(10.0),
+                            egui::RichText::new("n3vzery")
+                                .color(egui::Color32::from_rgb(120, 120, 120))
+                                .size(10.0),
                             "https://github.com/n3vzery",
                         );
                     });
-                    
+
                     ui.add_space(2.0);
-                    
+
                     // Version
                     ui.label(
                         egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                             .color(egui::Color32::from_rgb(100, 100, 100))
                             .size(10.0),
                     );
-                    
+
                     ui.add_space(6.0);
                 });
             });
@@ -814,724 +906,905 @@ impl eframe::App for KeyBindApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d)))
             .show(ctx, |ui| {
-egui::ScrollArea::vertical().show(ui, |ui| {
-                if self.active_tab == 0 {
-                    if InputState.are_all_macros_disabled() {
-                        ui.vertical_centered(|ui| {
-                            ui.colored_label(egui::Color32::RED, "ALL MACROS DISABLED");
-                        });
-                    }
-                    
-                    let mut clicked_feature = None;
-                    ui.columns(2, |columns| {
-                        // Left Column
-                        let left_ui = &mut columns[0];
-                        left_ui.vertical(|ui| {
-                            // 1. Hacking Device
-                            if let Some(fid) = render_feature_group(ui, &mut s, 0) {
-                                clicked_feature = Some(fid);
-                            }
-                            
-                            // 2. Menu / Navigation
-                            if let Some(fid) = render_feature_group(ui, &mut s, 1) {
-                                clicked_feature = Some(fid);
-                            }
-                            
-                            // 3. Clicking & Item Macros
-                            if let Some(fid) = render_feature_group(ui, &mut s, 2) {
-                                clicked_feature = Some(fid);
-                            }
-                        });
-                        
-                        // Right Column
-                        let right_ui = &mut columns[1];
-                        right_ui.vertical(|ui| {
-                            // 1. Movement
-                            if let Some(fid) = render_feature_group(ui, &mut s, 3) {
-                                clicked_feature = Some(fid);
-                            }
-                            
-                            // 2. System
-                            if let Some(fid) = render_feature_group(ui, &mut s, 4) {
-                                clicked_feature = Some(fid);
-                            }
-                            
-                            // 3. Options (Presets) card
-                            ui.add_space(CARD_SPACING);
-                            section_card(ui, "Options", |ui| {
-                                ui.colored_label(egui::Color32::from_rgb(0xa9, 0xa9, 0xa9), egui::RichText::new("PRESETS").strong());
-                                ui.add_space(4.0);
-                                
-                                settings_row(ui, "Select Preset:", |ui| {
-                                    let mut selected = s.selected_preset.clone();
-                                    let prev_selected = selected.clone();
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    if self.active_tab == 0 {
+                        if InputState.are_all_macros_disabled() {
+                            ui.vertical_centered(|ui| {
+                                ui.colored_label(egui::Color32::RED, "ALL MACROS DISABLED");
+                            });
+                        }
 
-                                    egui::ComboBox::from_id_salt("preset_select_tab0")
-                                        .selected_text(if selected.is_empty() {
-                                            "None".to_string()
-                                        } else {
-                                            selected.clone()
-                                        })
-                                        .show_ui(ui, |ui| {
-                                            for preset in &s.presets {
-                                                ui.selectable_value(&mut selected, preset.clone(), preset.clone());
+                        if let Some(msg) = &self.bind_conflict_message {
+                            ui.vertical_centered(|ui| {
+                                ui.colored_label(egui::Color32::from_rgb(255, 180, 80), msg);
+                            });
+                        }
+
+                        let mut clicked_feature = None;
+                        ui.columns(2, |columns| {
+                            // Left Column
+                            let left_ui = &mut columns[0];
+                            left_ui.vertical(|ui| {
+                                // 1. Hacking Device
+                                if let Some(fid) = render_feature_group(ui, &mut s, 0) {
+                                    clicked_feature = Some(fid);
+                                }
+
+                                // 2. Menu / Navigation
+                                if let Some(fid) = render_feature_group(ui, &mut s, 1) {
+                                    clicked_feature = Some(fid);
+                                }
+
+                                // 3. Clicking & Item Macros
+                                if let Some(fid) = render_feature_group(ui, &mut s, 2) {
+                                    clicked_feature = Some(fid);
+                                }
+                            });
+
+                            // Right Column
+                            let right_ui = &mut columns[1];
+                            right_ui.vertical(|ui| {
+                                // 1. Movement
+                                if let Some(fid) = render_feature_group(ui, &mut s, 3) {
+                                    clicked_feature = Some(fid);
+                                }
+
+                                // 2. System
+                                if let Some(fid) = render_feature_group(ui, &mut s, 4) {
+                                    clicked_feature = Some(fid);
+                                }
+
+                                // 3. Options (Presets) card
+                                ui.add_space(CARD_SPACING);
+                                section_card(ui, "Options", |ui| {
+                                    ui.colored_label(
+                                        egui::Color32::from_rgb(0xa9, 0xa9, 0xa9),
+                                        egui::RichText::new("PRESETS").strong(),
+                                    );
+                                    ui.add_space(4.0);
+
+                                    settings_row(ui, "Select Preset:", |ui| {
+                                        let mut selected = s.selected_preset.clone();
+                                        let prev_selected = selected.clone();
+
+                                        egui::ComboBox::from_id_salt("preset_select_tab0")
+                                            .selected_text(if selected.is_empty() {
+                                                "None".to_string()
+                                            } else {
+                                                selected.clone()
+                                            })
+                                            .show_ui(ui, |ui| {
+                                                for preset in &s.presets {
+                                                    ui.selectable_value(
+                                                        &mut selected,
+                                                        preset.clone(),
+                                                        preset.clone(),
+                                                    );
+                                                }
+                                            });
+
+                                        if selected != prev_selected {
+                                            s.selected_preset = selected.clone();
+                                            if let Err(e) = s.load_preset(&selected) {
+                                                error!("Failed to load preset: {}", e);
                                             }
-                                        });
-
-                                    if selected != prev_selected {
-                                        s.selected_preset = selected.clone();
-                                        if let Err(e) = s.load_preset(&selected) {
-                                            error!("Failed to load preset: {}", e);
                                         }
-                                    }
 
-                                    // Delete button
-                                    if !s.selected_preset.is_empty() {
+                                        // Delete button
+                                        if !s.selected_preset.is_empty() {
+                                            ui.add_space(6.0);
+                                            if ui.button("Delete").clicked() {
+                                                let to_delete = s.selected_preset.clone();
+                                                let _ = s.delete_preset(&to_delete);
+                                                s.selected_preset = String::new();
+                                                s.refresh_presets();
+                                            }
+                                        }
+                                    });
+
+                                    settings_row(ui, "New Preset Name:", |ui| {
+                                        // Create button first (placed on the right)
+                                        let btn_clicked = ui
+                                            .add_sized([75.0, 24.0], egui::Button::new("Create"))
+                                            .clicked();
+                                        if btn_clicked {
+                                            let name = s.preset_name_input.trim().to_string();
+                                            if !name.is_empty() {
+                                                match s.save_preset(&name) {
+                                                    Ok(clean_name) => {
+                                                        s.selected_preset = clean_name;
+                                                        s.preset_name_input = String::new();
+                                                        s.refresh_presets();
+                                                    }
+                                                    Err(e) => {
+                                                        error!("Failed to save preset: {}", e);
+                                                    }
+                                                }
+                                            }
+                                        }
+
                                         ui.add_space(6.0);
-                                        if ui.button("Delete").clicked() {
-                                            let to_delete = s.selected_preset.clone();
-                                            let _ = s.delete_preset(&to_delete);
-                                            s.selected_preset = String::new();
-                                            s.refresh_presets();
-                                        }
-                                    }
-                                });
-                                
-                                settings_row(ui, "New Preset Name:", |ui| {
-                                    // Create button first (placed on the right)
-                                    let btn_clicked = ui.add_sized([75.0, 24.0], egui::Button::new("Create")).clicked();
-                                    if btn_clicked {
-                                        let name = s.preset_name_input.trim().to_string();
-                                        if !name.is_empty() {
-                                            match s.save_preset(&name) {
-                                                Ok(clean_name) => {
-                                                    s.selected_preset = clean_name;
-                                                    s.preset_name_input = String::new();
-                                                    s.refresh_presets();
-                                                }
-                                                Err(e) => {
-                                                    error!("Failed to save preset: {}", e);
-                                                }
-                                            }
-                                        }
-                                    }
-                                    
-                                    ui.add_space(6.0);
-                                    
-                                    // TextEdit second (placed to the left of the button, taking remaining middle width)
-                                    let text_width = ui.available_width();
-                                    ui.add_sized([text_width, 24.0], egui::TextEdit::singleline(&mut s.preset_name_input));
-                                });
-                            });
-                            
-                            // 4. Misc card
-                            ui.add_space(CARD_SPACING);
-                            section_card(ui, "Misc", |ui| {
-                                ui.horizontal(|ui| {
-                                    let spacing = ui.spacing().item_spacing.x;
-                                    let btn_width = (ui.available_width() - spacing) / 2.0;
-                                    
-                                    let kill_btn = egui::Button::new(
-                                        egui::RichText::new("KILL OAR")
-                                            .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
-                                            .strong()
-                                    )
-                                    .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
-                                    .rounding(6.0);
-                                    if ui.add_sized([btn_width, 24.0], kill_btn).clicked() {
-                                        let mut cmd = std::process::Command::new("taskkill");
-                                        cmd.args(["/IM", "OAR-Win64-Shipping.exe", "/F"]);
-                                        use std::os::windows::process::CommandExt;
-                                        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-                                        let _ = cmd.spawn();
-                                    }
-                                    
-                                    let update_btn = egui::Button::new(
-                                        egui::RichText::new("CHECK UPDATES")
-                                            .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
-                                            .strong()
-                                    )
-                                    .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
-                                    .rounding(6.0);
-                                    if ui.add_sized([btn_width, 24.0], update_btn).clicked() {
-                                        if let Some(state_lock) = UPDATE_STATE.get() {
-                                            if let Ok(mut update) = state_lock.lock() {
-                                                update.skipped = false;
-                                            }
-                                        }
-                                        crate::update::check_for_updates();
-                                    }
-                                });
-                                
-                                ui.add_space(4.0);
-                                settings_row(ui, "Only OAR Window:", |ui| {
-                                    let mut tm = s.trust_mode;
-                                    let resp = ui.add(custom_toggle(&mut tm));
-                                    if resp.changed() {
-                                        s.trust_mode = tm;
-                                        GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
-                                        let _ = s.save_config();
-                                    }
-                                    resp
-                                });
-                                
-                                ui.add_space(4.0);
-                                egui::CollapsingHeader::new("System Timing").default_open(false).show(ui, |ui| {
-                                    settings_row(ui, "Polling Interval:", |ui| {
-                                        ui.horizontal(|ui| {
-                                            let mut val = s.advanced_options.poll_interval_ms;
-                                            let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(1..=100u64));
-                                            if resp.changed() {
-                                                s.advanced_options.poll_interval_ms = val;
-                                                let _ = s.save_config();
-                                            }
-                                            ui.label("ms");
-                                            resp
-                                        })
+
+                                        // TextEdit second (placed to the left of the button, taking remaining middle width)
+                                        let text_width = ui.available_width();
+                                        ui.add_sized(
+                                            [text_width, 24.0],
+                                            egui::TextEdit::singleline(&mut s.preset_name_input),
+                                        );
                                     });
-                                    settings_row(ui, "Focus Cache TTL:", |ui| {
-                                        ui.horizontal(|ui| {
-                                            let mut val = s.advanced_options.focus_cache_ttl_ms;
-                                            let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=1000u64));
-                                            if resp.changed() {
-                                                s.advanced_options.focus_cache_ttl_ms = val;
-                                                let _ = s.save_config();
-                                            }
-                                            ui.label("ms");
-                                            resp
-                                        })
+                                });
+
+                                // 4. Misc card
+                                ui.add_space(CARD_SPACING);
+                                section_card(ui, "Misc", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let kill_btn = egui::Button::new(
+                                            egui::RichText::new("KILL OAR")
+                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .strong(),
+                                        )
+                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .rounding(6.0);
+                                        if ui.add_sized([74.0, 24.0], kill_btn).clicked() {
+                                            let mut cmd = std::process::Command::new("taskkill");
+                                            cmd.args(["/IM", "OAR-Win64-Shipping.exe", "/F"]);
+                                            use std::os::windows::process::CommandExt;
+                                            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                                            let _ = cmd.spawn();
+                                        }
+
+                                        let open_btn = egui::Button::new(
+                                            egui::RichText::new("OPEN OAR")
+                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .strong(),
+                                        )
+                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .rounding(6.0);
+                                        if ui.add_sized([78.0, 24.0], open_btn).clicked() {
+                                            let mut cmd = std::process::Command::new("cmd");
+                                            cmd.args(["/C", "start", "", "steam://launch/2551020"]);
+                                            use std::os::windows::process::CommandExt;
+                                            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+                                            let _ = cmd.spawn();
+                                        }
+
+                                        let update_btn = egui::Button::new(
+                                            egui::RichText::new("CHECK UPDATES")
+                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .strong(),
+                                        )
+                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .rounding(6.0);
+                                        if ui.add_sized([112.0, 24.0], update_btn).clicked() {
+                                            if let Some(state_lock) = UPDATE_STATE.get()
+                                            && let Ok(mut update) = state_lock.lock()
+                                        {
+                                            update.skipped = false;
+                                        }
+                                            crate::update::check_for_updates();
+                                        }
                                     });
+
+                                    ui.add_space(4.0);
+                                    settings_row(ui, "Only OAR Window:", |ui| {
+                                        let mut tm = s.trust_mode;
+                                        let resp = ui.add(custom_toggle(&mut tm));
+                                        if resp.changed() {
+                                            s.trust_mode = tm;
+                                            GLOBAL_STATE.trust_mode.store(tm, Ordering::SeqCst);
+                                            s.save_config_logged();
+                                        }
+                                        resp
+                                    });
+
+                                    ui.add_space(4.0);
+                                    egui::CollapsingHeader::new("System Timing")
+                                        .default_open(false)
+                                        .show(ui, |ui| {
+                                            settings_row(ui, "Polling Interval:", |ui| {
+                                                ui.horizontal(|ui| {
+                                                    let mut val =
+                                                        s.advanced_options.poll_interval_ms;
+                                                    let resp = ui.add(
+                                                        egui::DragValue::new(&mut val)
+                                                            .speed(1.0)
+                                                            .range(1..=100u64),
+                                                    );
+                                                    if resp.changed() {
+                                                        s.advanced_options.poll_interval_ms = val;
+                                                        s.save_config_logged();
+                                                    }
+                                                    ui.label("ms");
+                                                    resp
+                                                })
+                                            });
+                                            settings_row(ui, "Focus Cache TTL:", |ui| {
+                                                ui.horizontal(|ui| {
+                                                    let mut val =
+                                                        s.advanced_options.focus_cache_ttl_ms;
+                                                    let resp = ui.add(
+                                                        egui::DragValue::new(&mut val)
+                                                            .speed(1.0)
+                                                            .range(0..=1000u64),
+                                                    );
+                                                    if resp.changed() {
+                                                        s.advanced_options.focus_cache_ttl_ms = val;
+                                                        s.save_config_logged();
+                                                    }
+                                                    ui.label("ms");
+                                                    resp
+                                                })
+                                            });
+                                        });
                                 });
                             });
                         });
-                    });
 
-                    if clicked_feature.is_some() {
-                        unsafe {
-                            self.prev_ctrl = (GetAsyncKeyState(VK_CONTROL.0 as i32) & 0x8000u16 as i16) != 0;
-                            self.prev_shift = (GetAsyncKeyState(VK_SHIFT.0 as i32) & 0x8000u16 as i16) != 0;
-                            self.prev_alt = (GetAsyncKeyState(VK_MENU.0 as i32) & 0x8000u16 as i16) != 0;
-                            self.prev_capslock = (GetAsyncKeyState(VK_CAPITAL.0 as i32) & 0x8000u16 as i16) != 0;
-                            self.prev_mouse_mid = (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
-                            self.prev_mouse4 = (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
-                            self.prev_mouse5 = (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
+                        if clicked_feature.is_some() {
+                            unsafe {
+                                self.prev_ctrl =
+                                    (GetAsyncKeyState(VK_CONTROL.0 as i32) & 0x8000u16 as i16) != 0;
+                                self.prev_shift =
+                                    (GetAsyncKeyState(VK_SHIFT.0 as i32) & 0x8000u16 as i16) != 0;
+                                self.prev_alt =
+                                    (GetAsyncKeyState(VK_MENU.0 as i32) & 0x8000u16 as i16) != 0;
+                                self.prev_capslock =
+                                    (GetAsyncKeyState(VK_CAPITAL.0 as i32) & 0x8000u16 as i16) != 0;
+                                self.prev_mouse_mid =
+                                    (GetAsyncKeyState(0x04) & 0x8000u16 as i16) != 0;
+                                self.prev_mouse4 = (GetAsyncKeyState(0x05) & 0x8000u16 as i16) != 0;
+                                self.prev_mouse5 = (GetAsyncKeyState(0x06) & 0x8000u16 as i16) != 0;
+                            }
                         }
                     }
-                }
-                if self.active_tab == 1 {
-                    // Two column options layout
-                    ui.columns(2, |columns| {
-                        // Left Column
-                        let left_ui = &mut columns[0];
-                        
-                        // Card 1: Monitor & Window
-                        left_ui.add_space(CARD_SPACING);
-                        section_card(left_ui, "Monitor & Window", |ui| {
-                            settings_row(ui, "Monitor ID:", |ui| {
-                                let mut val = s.monitor_id.clone();
-                                let resp = ui.add_sized([100.0, 24.0], egui::TextEdit::singleline(&mut val));
-                                if resp.changed() {
-                                    s.monitor_id = val;
-                                    s.update_screen_position();
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            settings_row(ui, "Position & Size:", |ui| {
-                                ui.label(format!("{}x{} ({}x{})", s.x_offset, s.y_offset, s.width, s.height))
-                            });
-                            settings_row(ui, "Window Center X:", |ui| {
-                                let mut val = s.position_x;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.position_x = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            settings_row(ui, "Window Center Y:", |ui| {
-                                let mut val = s.position_y;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.position_y = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                        });
+                    if self.active_tab == 1 {
+                        // Two column options layout
+                        ui.columns(2, |columns| {
+                            // Left Column
+                            let left_ui = &mut columns[0];
 
-                        // Card 2: Hacking Device Offsets
-                        left_ui.add_space(CARD_SPACING);
-                        section_card(left_ui, "Hacking Device Offsets", |ui| {
-                            settings_row(ui, "Click Y Offset:", |ui| {
-                                let mut val = s.hacking_y_offset;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.hacking_y_offset = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            settings_row(ui, "Jump Y Offset:", |ui| {
-                                let mut val = s.hacking2_y_offset;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.hacking2_y_offset = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            settings_row(ui, "Esc Y Offset:", |ui| {
-                                let mut val = s.hacking_esc_y_offset;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.hacking_esc_y_offset = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            
-                            ui.add_space(4.0);
-                            egui::CollapsingHeader::new("Hacking Timing").default_open(false).show(ui, |ui| {
-                                settings_row(ui, "Start Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.hacking_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=250u64));
-                                        if resp.changed() {
-                                            s.advanced_options.hacking_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "PostMessage Burst:", |ui| {
-                                    let mut val = s.advanced_options.hacking_postmessage_count;
-                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(1..=500u32));
+                            // Card 1: Monitor & Window
+                            left_ui.add_space(CARD_SPACING);
+                            section_card(left_ui, "Monitor & Window", |ui| {
+                                settings_row(ui, "Monitor ID:", |ui| {
+                                    let mut val = s.monitor_id.clone();
+                                    let resp = ui.add_sized(
+                                        [100.0, 24.0],
+                                        egui::TextEdit::singleline(&mut val),
+                                    );
                                     if resp.changed() {
-                                        s.advanced_options.hacking_postmessage_count = val;
-                                        let _ = s.save_config();
+                                        s.monitor_id = val;
+                                        s.update_screen_position();
+                                        s.save_config_logged();
                                     }
                                     resp
                                 });
-                                settings_row(ui, "Esc Double Tap Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.hacking_esc_double_tap_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=250u64));
-                                        if resp.changed() {
-                                            s.advanced_options.hacking_esc_double_tap_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
+                                settings_row(ui, "Position & Size:", |ui| {
+                                    ui.label(format!(
+                                        "{}x{} ({}x{})",
+                                        s.x_offset, s.y_offset, s.width, s.height
+                                    ))
                                 });
-                            });
-                        });
-
-                        // Card 3: Menu & Navigation Offsets
-                        left_ui.add_space(CARD_SPACING);
-                        section_card(left_ui, "Menu & Navigation Offsets", |ui| {
-                            settings_row(ui, "Tips Skip Y Offset:", |ui| {
-                                let mut val = s.tips_skip_y_offset;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.tips_skip_y_offset = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            settings_row(ui, "Restart Y Offset:", |ui| {
-                                let mut val = s.restart_y_offset;
-                                let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
-                                if resp.changed() {
-                                    s.restart_y_offset = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            
-                            ui.add_space(4.0);
-                            egui::CollapsingHeader::new("Navigation Timing & Coordinates").default_open(false).show(ui, |ui| {
-                                settings_row(ui, "Restart Key Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.restart_key_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                        if resp.changed() {
-                                            s.advanced_options.restart_key_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Restart/Tips Settle:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.restart_settle_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                        if resp.changed() {
-                                            s.advanced_options.restart_settle_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Block Input:", |ui| {
-                                    let mut val = s.advanced_options.navigation_block_input;
-                                    let resp = ui.add(custom_toggle(&mut val));
+                                settings_row(ui, "Window Center X:", |ui| {
+                                    let mut val = s.position_x;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
                                     if resp.changed() {
-                                        s.advanced_options.navigation_block_input = val;
-                                        let _ = s.save_config();
+                                        s.position_x = val;
+                                        s.save_config_logged();
                                     }
                                     resp
                                 });
-                                settings_row(ui, "Quick Exit Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.quick_exit_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                        if resp.changed() {
-                                            s.advanced_options.quick_exit_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Quick Exit Click 1:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val_x = s.advanced_options.quick_exit_first_x;
-                                        let mut val_y = s.advanced_options.quick_exit_first_y;
-                                        ui.label("X:");
-                                        let rx = ui.add(egui::DragValue::new(&mut val_x).speed(1.0));
-                                        ui.label("Y:");
-                                        let ry = ui.add(egui::DragValue::new(&mut val_y).speed(1.0));
-                                        if rx.changed() || ry.changed() {
-                                            s.advanced_options.quick_exit_first_x = val_x;
-                                            s.advanced_options.quick_exit_first_y = val_y;
-                                            let _ = s.save_config();
-                                        }
-                                        rx
-                                    })
-                                });
-                                settings_row(ui, "Quick Exit Click 2:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val_x = s.advanced_options.quick_exit_second_x;
-                                        let mut val_y = s.advanced_options.quick_exit_second_y;
-                                        ui.label("X:");
-                                        let rx = ui.add(egui::DragValue::new(&mut val_x).speed(1.0));
-                                        ui.label("Y:");
-                                        let ry = ui.add(egui::DragValue::new(&mut val_y).speed(1.0));
-                                        if rx.changed() || ry.changed() {
-                                            s.advanced_options.quick_exit_second_x = val_x;
-                                            s.advanced_options.quick_exit_second_y = val_y;
-                                            let _ = s.save_config();
-                                        }
-                                        rx
-                                    })
+                                settings_row(ui, "Window Center Y:", |ui| {
+                                    let mut val = s.position_y;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.position_y = val;
+                                        s.save_config_logged();
+                                    }
+                                    resp
                                 });
                             });
-                        });
-                        
-                        // Right Column
-                        let right_ui = &mut columns[1];
-                              // Card 4: Spam & Click Macros
-                        right_ui.add_space(CARD_SPACING);
-                        section_card(right_ui, "Spam & Click Macros", |ui| {
-                            settings_row(ui, "Auto Clicker Mode:", |ui| {
-                                ui.horizontal(|ui| {
-                                    let mouse_selected = s.auto_clicker_mode == AutoClickerMode::Mouse;
-                                    let kb_selected = s.auto_clicker_mode == AutoClickerMode::Keyboard;
-                                    let mut changed = false;
-                                    if ui.selectable_label(mouse_selected, "Mouse").clicked() {
-                                        s.auto_clicker_mode = AutoClickerMode::Mouse;
-                                        changed = true;
+
+                            // Card 2: Hacking Device Offsets
+                            left_ui.add_space(CARD_SPACING);
+                            section_card(left_ui, "Hacking Device Offsets", |ui| {
+                                settings_row(ui, "Click Y Offset:", |ui| {
+                                    let mut val = s.hacking_y_offset;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.hacking_y_offset = val;
+                                        s.save_config_logged();
                                     }
-                                    if ui.selectable_label(kb_selected, "Keyboard").clicked() {
-                                        s.auto_clicker_mode = AutoClickerMode::Keyboard;
-                                        changed = true;
+                                    resp
+                                });
+                                settings_row(ui, "Jump Y Offset:", |ui| {
+                                    let mut val = s.hacking2_y_offset;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.hacking2_y_offset = val;
+                                        s.save_config_logged();
                                     }
-                                    if changed {
-                                        let _ = s.save_config();
+                                    resp
+                                });
+                                settings_row(ui, "Esc Y Offset:", |ui| {
+                                    let mut val = s.hacking_esc_y_offset;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.hacking_esc_y_offset = val;
+                                        s.save_config_logged();
                                     }
-                                })
-                            });
-                            
-                            if s.auto_clicker_mode == AutoClickerMode::Keyboard {
-                                settings_row(ui, "Key to Spam:", |ui| {
-                                    let prev_key = s.auto_clicker_key;
-                                    egui::ComboBox::from_id_salt("ac_key_select")
-                                        .selected_text(format!("{:?}", s.auto_clicker_key))
-                                        .show_ui(ui, |ui| {
-                                            let keys = [
-                                                ConfigKey::KeyE,
-                                                ConfigKey::KeyF,
-                                                ConfigKey::Space,
-                                                ConfigKey::KeyQ,
-                                                ConfigKey::KeyR,
-                                                ConfigKey::KeyC,
-                                                ConfigKey::KeyV,
-                                                ConfigKey::KeyG,
-                                                ConfigKey::Tab,
-                                            ];
-                                            for k in keys {
-                                                ui.selectable_value(&mut s.auto_clicker_key, k, format!("{:?}", k));
-                                            }
+                                    resp
+                                });
+
+                                ui.add_space(4.0);
+                                egui::CollapsingHeader::new("Hacking Timing")
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        settings_row(ui, "Start Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val = s.advanced_options.hacking_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=250u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.hacking_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
                                         });
-                                    if s.auto_clicker_key != prev_key {
-                                        let _ = s.save_config();
-                                    }
-                                });
-                            }
-                            
-                            settings_row(ui, "Auto Clicker Delay:", |ui| {
-                                let mut val = s.auto_clicker_delay;
-                                let resp = ui.add(egui::Slider::new(&mut val, AUTO_CLICKER_MIN_DELAY_MS..=AUTO_CLICKER_MAX_DELAY_MS).text("ms"));
-                                if resp.changed() {
-                                    s.auto_clicker_delay = val;
-                                    let _ = s.save_config();
-                                }
-                                resp
+                                        settings_row(ui, "PostMessage Burst:", |ui| {
+                                            let mut val =
+                                                s.advanced_options.hacking_postmessage_count;
+                                            let resp = ui.add(
+                                                egui::DragValue::new(&mut val)
+                                                    .speed(1.0)
+                                                    .range(1..=500u32),
+                                            );
+                                            if resp.changed() {
+                                                s.advanced_options.hacking_postmessage_count = val;
+                                                s.save_config_logged();
+                                            }
+                                            resp
+                                        });
+                                        settings_row(ui, "Esc Double Tap Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val = s
+                                                    .advanced_options
+                                                    .hacking_esc_double_tap_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=250u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options
+                                                        .hacking_esc_double_tap_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                    });
                             });
-                            
-                            if s.auto_clicker_mode == AutoClickerMode::Mouse {
-                                settings_row(ui, "Click Method:", |ui| {
+
+                            // Card 3: Menu & Navigation Offsets
+                            left_ui.add_space(CARD_SPACING);
+                            section_card(left_ui, "Menu & Navigation Offsets", |ui| {
+                                settings_row(ui, "Tips Skip Y Offset:", |ui| {
+                                    let mut val = s.tips_skip_y_offset;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.tips_skip_y_offset = val;
+                                        s.save_config_logged();
+                                    }
+                                    resp
+                                });
+                                settings_row(ui, "Restart Y Offset:", |ui| {
+                                    let mut val = s.restart_y_offset;
+                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0));
+                                    if resp.changed() {
+                                        s.restart_y_offset = val;
+                                        s.save_config_logged();
+                                    }
+                                    resp
+                                });
+
+                                ui.add_space(4.0);
+                                egui::CollapsingHeader::new("Navigation Timing & Coordinates")
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        settings_row(ui, "Restart Key Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.restart_key_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=500u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.restart_key_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Restart/Tips Settle:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.restart_settle_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=500u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.restart_settle_delay_ms =
+                                                        val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Block Input:", |ui| {
+                                            let mut val = s.advanced_options.navigation_block_input;
+                                            let resp = ui.add(custom_toggle(&mut val));
+                                            if resp.changed() {
+                                                s.advanced_options.navigation_block_input = val;
+                                                s.save_config_logged();
+                                            }
+                                            resp
+                                        });
+                                        settings_row(ui, "Quick Exit Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.quick_exit_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=500u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.quick_exit_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Quick Exit Click 1:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val_x =
+                                                    s.advanced_options.quick_exit_first_x;
+                                                let mut val_y =
+                                                    s.advanced_options.quick_exit_first_y;
+                                                ui.label("X:");
+                                                let rx = ui.add(
+                                                    egui::DragValue::new(&mut val_x).speed(1.0),
+                                                );
+                                                ui.label("Y:");
+                                                let ry = ui.add(
+                                                    egui::DragValue::new(&mut val_y).speed(1.0),
+                                                );
+                                                if rx.changed() || ry.changed() {
+                                                    s.advanced_options.quick_exit_first_x = val_x;
+                                                    s.advanced_options.quick_exit_first_y = val_y;
+                                                    s.save_config_logged();
+                                                }
+                                                rx
+                                            })
+                                        });
+                                        settings_row(ui, "Quick Exit Click 2:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val_x =
+                                                    s.advanced_options.quick_exit_second_x;
+                                                let mut val_y =
+                                                    s.advanced_options.quick_exit_second_y;
+                                                ui.label("X:");
+                                                let rx = ui.add(
+                                                    egui::DragValue::new(&mut val_x).speed(1.0),
+                                                );
+                                                ui.label("Y:");
+                                                let ry = ui.add(
+                                                    egui::DragValue::new(&mut val_y).speed(1.0),
+                                                );
+                                                if rx.changed() || ry.changed() {
+                                                    s.advanced_options.quick_exit_second_x = val_x;
+                                                    s.advanced_options.quick_exit_second_y = val_y;
+                                                    s.save_config_logged();
+                                                }
+                                                rx
+                                            })
+                                        });
+                                    });
+                            });
+
+                            // Right Column
+                            let right_ui = &mut columns[1];
+                            // Card 4: Spam & Click Macros
+                            right_ui.add_space(CARD_SPACING);
+                            section_card(right_ui, "Spam & Click Macros", |ui| {
+                                settings_row(ui, "Auto Clicker Mode:", |ui| {
                                     ui.horizontal(|ui| {
-                                        let send_input_selected = s.auto_clicker_method == ClickMethod::SendInput;
-                                        let post_message_selected = s.auto_clicker_method == ClickMethod::PostMessage;
+                                        let mouse_selected =
+                                            s.auto_clicker_mode == AutoClickerMode::Mouse;
+                                        let kb_selected =
+                                            s.auto_clicker_mode == AutoClickerMode::Keyboard;
                                         let mut changed = false;
-                                        if ui.selectable_label(send_input_selected, "SendInput").clicked() {
-                                            s.auto_clicker_method = ClickMethod::SendInput;
+                                        if ui.selectable_label(mouse_selected, "Mouse").clicked() {
+                                            s.auto_clicker_mode = AutoClickerMode::Mouse;
                                             changed = true;
                                         }
-                                        if ui.selectable_label(post_message_selected, "PostMessage").clicked() {
-                                            s.auto_clicker_method = ClickMethod::PostMessage;
+                                        if ui.selectable_label(kb_selected, "Keyboard").clicked() {
+                                            s.auto_clicker_mode = AutoClickerMode::Keyboard;
                                             changed = true;
                                         }
                                         if changed {
-                                            let _ = s.save_config();
+                                            s.save_config_logged();
                                         }
                                     })
                                 });
-                                
-                                if s.auto_clicker_method == ClickMethod::PostMessage {
-                                    settings_row(ui, "Clicks per trigger:", |ui| {
-                                        let mut val = s.auto_clicker_click_count;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(1..=20));
+
+                                if s.auto_clicker_mode == AutoClickerMode::Keyboard {
+                                    settings_row(ui, "Key to Spam:", |ui| {
+                                        let prev_key = s.auto_clicker_key;
+                                        egui::ComboBox::from_id_salt("ac_key_select")
+                                            .selected_text(format!("{:?}", s.auto_clicker_key))
+                                            .show_ui(ui, |ui| {
+                                                let keys = [
+                                                    ConfigKey::KeyE,
+                                                    ConfigKey::KeyF,
+                                                    ConfigKey::Space,
+                                                    ConfigKey::KeyQ,
+                                                    ConfigKey::KeyR,
+                                                    ConfigKey::KeyC,
+                                                    ConfigKey::KeyV,
+                                                    ConfigKey::KeyG,
+                                                    ConfigKey::Tab,
+                                                ];
+                                                for k in keys {
+                                                    ui.selectable_value(
+                                                        &mut s.auto_clicker_key,
+                                                        k,
+                                                        format!("{:?}", k),
+                                                    );
+                                                }
+                                            });
+                                        if s.auto_clicker_key != prev_key {
+                                            s.save_config_logged();
+                                        }
+                                    });
+                                }
+
+                                settings_row(ui, "Auto Clicker Delay:", |ui| {
+                                    let mut val = s.auto_clicker_delay;
+                                    let resp = ui.add(
+                                        egui::Slider::new(
+                                            &mut val,
+                                            AUTO_CLICKER_MIN_DELAY_MS..=AUTO_CLICKER_MAX_DELAY_MS,
+                                        )
+                                        .text("ms"),
+                                    );
+                                    if resp.changed() {
+                                        s.auto_clicker_delay = val;
+                                        s.save_config_logged();
+                                    }
+                                    resp
+                                });
+
+                                if s.auto_clicker_mode == AutoClickerMode::Mouse {
+                                    settings_row(ui, "Click Method:", |ui| {
+                                        ui.horizontal(|ui| {
+                                            let send_input_selected =
+                                                s.auto_clicker_method == ClickMethod::SendInput;
+                                            let post_message_selected =
+                                                s.auto_clicker_method == ClickMethod::PostMessage;
+                                            let mut changed = false;
+                                            if ui
+                                                .selectable_label(send_input_selected, "SendInput")
+                                                .clicked()
+                                            {
+                                                s.auto_clicker_method = ClickMethod::SendInput;
+                                                changed = true;
+                                            }
+                                            if ui
+                                                .selectable_label(
+                                                    post_message_selected,
+                                                    "PostMessage",
+                                                )
+                                                .clicked()
+                                            {
+                                                s.auto_clicker_method = ClickMethod::PostMessage;
+                                                changed = true;
+                                            }
+                                            if changed {
+                                                s.save_config_logged();
+                                            }
+                                        })
+                                    });
+
+                                    if s.auto_clicker_method == ClickMethod::PostMessage {
+                                        settings_row(ui, "Clicks per trigger:", |ui| {
+                                            let mut val = s.auto_clicker_click_count;
+                                            let resp = ui.add(
+                                                egui::DragValue::new(&mut val)
+                                                    .speed(1.0)
+                                                    .range(1..=20),
+                                            );
+                                            if resp.changed() {
+                                                s.auto_clicker_click_count = val;
+                                                s.save_config_logged();
+                                            }
+                                            resp
+                                        });
+                                    }
+                                }
+
+                                settings_row(ui, "Double Click Button:", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let left_selected =
+                                            s.double_click_button == DoubleClickButton::Left;
+                                        let right_selected =
+                                            s.double_click_button == DoubleClickButton::Right;
+                                        let mut changed = false;
+                                        if ui.selectable_label(left_selected, "LMB").clicked() {
+                                            s.double_click_button = DoubleClickButton::Left;
+                                            changed = true;
+                                        }
+                                        if ui.selectable_label(right_selected, "RMB").clicked() {
+                                            s.double_click_button = DoubleClickButton::Right;
+                                            changed = true;
+                                        }
+                                        if changed {
+                                            s.save_config_logged();
+                                        }
+                                    })
+                                });
+
+                                settings_row(ui, "Keep Item Button:", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let left_selected = s.advanced_options.keep_item_button
+                                            == DoubleClickButton::Left;
+                                        let right_selected = s.advanced_options.keep_item_button
+                                            == DoubleClickButton::Right;
+                                        let mut changed = false;
+                                        if ui.selectable_label(left_selected, "LMB").clicked() {
+                                            s.advanced_options.keep_item_button =
+                                                DoubleClickButton::Left;
+                                            changed = true;
+                                        }
+                                        if ui.selectable_label(right_selected, "RMB").clicked() {
+                                            s.advanced_options.keep_item_button =
+                                                DoubleClickButton::Right;
+                                            changed = true;
+                                        }
+                                        if changed {
+                                            s.save_config_logged();
+                                        }
+                                    })
+                                });
+
+                                settings_row(ui, "Gangsta Grip Digit:", |ui| {
+                                    let mut val = s.gun_tool_digit;
+                                    let resp =
+                                        ui.add(egui::DragValue::new(&mut val).range(1..=6969));
+                                    if resp.changed() {
+                                        if val == 6969 {
+                                            s.dev_mode = true;
+                                            s.gun_tool_digit = 3;
+                                        } else {
+                                            s.gun_tool_digit = val.clamp(1, 3);
+                                        }
+                                        s.save_config_logged();
+                                    }
+                                    resp
+                                });
+
+                                ui.add_space(4.0);
+                                ui.columns(3, |cols| {
+                                    if cols[0].button("Save").clicked() {
+                                        s.save_config_logged();
+                                    }
+                                    if cols[1].button("Load").clicked() {
+                                        let _ = s.load_config();
+                                    }
+                                    if cols[2].button("Default").clicked() {
+                                        s.reset_to_defaults();
+                                    }
+                                });
+
+                                ui.add_space(4.0);
+                                egui::CollapsingHeader::new("Click Macro Tuning")
+                                    .default_open(false)
+                                    .show(ui, |ui| {
+                                        settings_row(ui, "Double Click Count:", |ui| {
+                                            let mut val = s.advanced_options.double_click_count;
+                                            let resp = ui.add(
+                                                egui::DragValue::new(&mut val)
+                                                    .speed(1.0)
+                                                    .range(2..=10u32),
+                                            );
+                                            if resp.changed() {
+                                                s.advanced_options.double_click_count = val;
+                                                s.save_config_logged();
+                                            }
+                                            resp
+                                        });
+                                        settings_row(ui, "Double Click Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.double_click_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=500u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.double_click_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Fast Loadout Wheel:", |ui| {
+                                            let mut val =
+                                                s.advanced_options.fast_loadout_wheel_delta;
+                                            let resp = ui.add(
+                                                egui::DragValue::new(&mut val)
+                                                    .speed(10.0)
+                                                    .range(-960..=960),
+                                            );
+                                            if resp.changed() {
+                                                s.advanced_options.fast_loadout_wheel_delta = val;
+                                                s.save_config_logged();
+                                            }
+                                            resp
+                                        });
+                                        settings_row(ui, "Fast Loadout Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val = s
+                                                    .advanced_options
+                                                    .fast_loadout_click_pre_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=500u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options
+                                                        .fast_loadout_click_pre_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Hold Item Tap Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.hold_item_tap_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=250u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.hold_item_tap_delay_ms = val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                        settings_row(ui, "Gangsta Grip Delay:", |ui| {
+                                            ui.horizontal(|ui| {
+                                                let mut val =
+                                                    s.advanced_options.gangsta_grip_step_delay_ms;
+                                                let resp = ui.add(
+                                                    egui::DragValue::new(&mut val)
+                                                        .speed(1.0)
+                                                        .range(0..=250u64),
+                                                );
+                                                if resp.changed() {
+                                                    s.advanced_options.gangsta_grip_step_delay_ms =
+                                                        val;
+                                                    s.save_config_logged();
+                                                }
+                                                ui.label("ms");
+                                                resp
+                                            })
+                                        });
+                                    });
+                            });
+
+                            // Card 5: Movement & Safety
+                            right_ui.add_space(CARD_SPACING);
+                            section_card(right_ui, "Movement & Safety", |ui| {
+                                settings_row(ui, "Bhop Tap Interval:", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut val = s.advanced_options.bhop_tap_interval_ms;
+                                        let resp = ui.add(
+                                            egui::DragValue::new(&mut val)
+                                                .speed(1.0)
+                                                .range(1..=100u64),
+                                        );
                                         if resp.changed() {
-                                            s.auto_clicker_click_count = val;
-                                            let _ = s.save_config();
+                                            s.advanced_options.bhop_tap_interval_ms = val;
+                                            s.save_config_logged();
+                                        }
+                                        ui.label("ms");
+                                        resp
+                                    })
+                                });
+                                settings_row(ui, "No Fall Damage Delay:", |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut val = s.advanced_options.no_fall_damage_delay_ms;
+                                        let resp = ui.add(
+                                            egui::DragValue::new(&mut val)
+                                                .speed(1.0)
+                                                .range(0..=500u64),
+                                        );
+                                        if resp.changed() {
+                                            s.advanced_options.no_fall_damage_delay_ms = val;
+                                            s.save_config_logged();
+                                        }
+                                        ui.label("ms");
+                                        resp
+                                    })
+                                });
+                            });
+
+                            // Misc (Kill OAR / Check Updates / Only OAR Window / System Timing) now
+                            // lives on the Main dashboard (Tab 0) only — removed here to avoid
+                            // duplicated controls that could drift out of sync.
+
+                            if s.dev_mode {
+                                right_ui.add_space(8.0);
+                                section_card(right_ui, "Developer Tools", |ui| {
+                                    settings_row(ui, "Enable Click Debugging:", |ui| {
+                                        let mut debug_enabled =
+                                            GLOBAL_STATE.click_debug_enabled.load(Ordering::SeqCst);
+                                        let resp = ui.add(custom_toggle(&mut debug_enabled));
+                                        if resp.changed() {
+                                            GLOBAL_STATE
+                                                .click_debug_enabled
+                                                .store(debug_enabled, Ordering::SeqCst);
+                                            unsafe {
+                                                if debug_enabled {
+                                                    let _ = AllocConsole();
+                                                } else {
+                                                    let _ = FreeConsole();
+                                                }
+                                            }
                                         }
                                         resp
                                     });
-                                }
+                                    ui.add_space(8.0);
+                                    if ui.button("Open Log Directory").clicked() {
+                                        let config_path = crate::state::get_config_path();
+                                        if let Some(parent) = config_path.parent() {
+                                            let _ = std::process::Command::new("explorer")
+                                                .arg(parent)
+                                                .spawn();
+                                        }
+                                    }
+                                });
                             }
-                            
-                            settings_row(ui, "Double Click Button:", |ui| {
-                                ui.horizontal(|ui| {
-                                    let left_selected = s.double_click_button == DoubleClickButton::Left;
-                                    let right_selected = s.double_click_button == DoubleClickButton::Right;
-                                    let mut changed = false;
-                                    if ui.selectable_label(left_selected, "LMB").clicked() {
-                                        s.double_click_button = DoubleClickButton::Left;
-                                        changed = true;
-                                    }
-                                    if ui.selectable_label(right_selected, "RMB").clicked() {
-                                        s.double_click_button = DoubleClickButton::Right;
-                                        changed = true;
-                                    }
-                                    if changed {
-                                        let _ = s.save_config();
-                                    }
-                                })
-                            });
-                            
-                            settings_row(ui, "Keep Item Button:", |ui| {
-                                ui.horizontal(|ui| {
-                                    let left_selected = s.advanced_options.keep_item_button == DoubleClickButton::Left;
-                                    let right_selected = s.advanced_options.keep_item_button == DoubleClickButton::Right;
-                                    let mut changed = false;
-                                    if ui.selectable_label(left_selected, "LMB").clicked() {
-                                        s.advanced_options.keep_item_button = DoubleClickButton::Left;
-                                        changed = true;
-                                    }
-                                    if ui.selectable_label(right_selected, "RMB").clicked() {
-                                        s.advanced_options.keep_item_button = DoubleClickButton::Right;
-                                        changed = true;
-                                    }
-                                    if changed {
-                                        let _ = s.save_config();
-                                    }
-                                })
-                            });
-                            
-                            settings_row(ui, "Gangsta Grip Digit:", |ui| {
-                                let mut val = s.gun_tool_digit;
-                                let resp = ui.add(egui::DragValue::new(&mut val).range(1..=6969));
-                                if resp.changed() {
-                                    if val == 6969 {
-                                        s.dev_mode = true;
-                                        s.gun_tool_digit = 3;
-                                    } else {
-                                        s.gun_tool_digit = val.clamp(1, 3);
-                                    }
-                                    let _ = s.save_config();
-                                }
-                                resp
-                            });
-                            
-                            ui.add_space(4.0);
-                            ui.columns(3, |cols| {
-                                if cols[0].button("Save").clicked() {
-                                    let _ = s.save_config();
-                                }
-                                if cols[1].button("Load").clicked() {
-                                    let _ = s.load_config();
-                                }
-                                if cols[2].button("Default").clicked() {
-                                    s.reset_to_defaults();
-                                }
-                            });
-                            
-                            ui.add_space(4.0);
-                            egui::CollapsingHeader::new("Click Macro Tuning").default_open(false).show(ui, |ui| {
-                                settings_row(ui, "Double Click Count:", |ui| {
-                                    let mut val = s.advanced_options.double_click_count;
-                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(2..=10u32));
-                                    if resp.changed() {
-                                        s.advanced_options.double_click_count = val;
-                                        let _ = s.save_config();
-                                    }
-                                    resp
-                                });
-                                settings_row(ui, "Double Click Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.double_click_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                        if resp.changed() {
-                                            s.advanced_options.double_click_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Fast Loadout Wheel:", |ui| {
-                                    let mut val = s.advanced_options.fast_loadout_wheel_delta;
-                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(10.0).range(-960..=960));
-                                    if resp.changed() {
-                                        s.advanced_options.fast_loadout_wheel_delta = val;
-                                        let _ = s.save_config();
-                                    }
-                                    resp
-                                });
-                                settings_row(ui, "Fast Loadout Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.fast_loadout_click_pre_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                        if resp.changed() {
-                                            s.advanced_options.fast_loadout_click_pre_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Hold Item Tap Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.hold_item_tap_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=250u64));
-                                        if resp.changed() {
-                                            s.advanced_options.hold_item_tap_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                                settings_row(ui, "Gangsta Grip Delay:", |ui| {
-                                    ui.horizontal(|ui| {
-                                        let mut val = s.advanced_options.gangsta_grip_step_delay_ms;
-                                        let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=250u64));
-                                        if resp.changed() {
-                                            s.advanced_options.gangsta_grip_step_delay_ms = val;
-                                            let _ = s.save_config();
-                                        }
-                                        ui.label("ms");
-                                        resp
-                                    })
-                                });
-                            });
                         });
- 
-                        // Card 5: Movement & Safety
-                        right_ui.add_space(CARD_SPACING);
-                        section_card(right_ui, "Movement & Safety", |ui| {
-                            settings_row(ui, "Bhop Tap Interval:", |ui| {
-                                ui.horizontal(|ui| {
-                                    let mut val = s.advanced_options.bhop_tap_interval_ms;
-                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(1..=100u64));
-                                    if resp.changed() {
-                                        s.advanced_options.bhop_tap_interval_ms = val;
-                                        let _ = s.save_config();
-                                    }
-                                    ui.label("ms");
-                                    resp
-                                })
-                            });
-                            settings_row(ui, "No Fall Damage Delay:", |ui| {
-                                ui.horizontal(|ui| {
-                                    let mut val = s.advanced_options.no_fall_damage_delay_ms;
-                                    let resp = ui.add(egui::DragValue::new(&mut val).speed(1.0).range(0..=500u64));
-                                    if resp.changed() {
-                                        s.advanced_options.no_fall_damage_delay_ms = val;
-                                        let _ = s.save_config();
-                                    }
-                                    ui.label("ms");
-                                    resp
-                                })
-                            });
-                        });
+                    }
 
-                        // Misc (Kill OAR / Check Updates / Only OAR Window / System Timing) now
-                        // lives on the Main dashboard (Tab 0) only — removed here to avoid
-                        // duplicated controls that could drift out of sync.
-
-                        if s.dev_mode {
-                            right_ui.add_space(8.0);
-                            section_card(right_ui, "Developer Tools", |ui| {
-                                settings_row(ui, "Enable Click Debugging:", |ui| {
-                                    let mut debug_enabled = GLOBAL_STATE.click_debug_enabled.load(Ordering::SeqCst);
-                                    let resp = ui.add(custom_toggle(&mut debug_enabled));
-                                    if resp.changed() {
-                                        GLOBAL_STATE.click_debug_enabled.store(debug_enabled, Ordering::SeqCst);
-                                        unsafe {
-                                            if debug_enabled {
-                                                let _ = AllocConsole();
-                                            } else {
-                                                let _ = FreeConsole();
-                                            }
-                                        }
-                                    }
-                                    resp
-                                });
-                                ui.add_space(8.0);
-                                if ui.button("Open Log Directory").clicked() {
-                                    let config_path = crate::state::get_config_path();
-                                    if let Some(parent) = config_path.parent() {
-                                        let _ = std::process::Command::new("explorer").arg(parent).spawn();
-                                    }
-                                }
-                            });
-                        }
-                    });
-                }
-                
-                // Tab index 2 ("Presets Manager") removed — Presets are already
-                // managed from the "Options" card on the Main dashboard (Tab 0).
-
+                    // Tab index 2 ("Presets Manager") removed — Presets are already
+                    // managed from the "Options" card on the Main dashboard (Tab 0).
+                });
             });
-        });
     }
 }
 
@@ -1590,7 +1863,11 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                         }
                         let remaining = &current[b_idx + 2..];
                         if let Some(end_bold) = remaining.find("**") {
-                            ui.label(egui::RichText::new(&remaining[..end_bold]).strong().color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)));
+                            ui.label(
+                                egui::RichText::new(&remaining[..end_bold])
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)),
+                            );
                             current = &remaining[end_bold + 2..];
                         } else {
                             ui.label(&current[b_idx..]);
@@ -1622,7 +1899,11 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                     }
                     let remaining = &current[b_idx + 2..];
                     if let Some(end_bold) = remaining.find("**") {
-                        ui.label(egui::RichText::new(&remaining[..end_bold]).strong().color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)));
+                        ui.label(
+                            egui::RichText::new(&remaining[..end_bold])
+                                .strong()
+                                .color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)),
+                        );
                         current = &remaining[end_bold + 2..];
                     } else {
                         ui.label(&current[b_idx..]);

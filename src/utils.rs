@@ -31,11 +31,11 @@ impl log::Log for SimpleLogger {
         };
         let line = format!("{} - {} - {}\n", time_str, record.level(), record.args());
 
-        if let Ok(mut guard) = self.file.lock() {
-            if let Some(f) = guard.as_mut() {
-                let _ = f.write_all(line.as_bytes());
-                let _ = f.flush();
-            }
+        if let Ok(mut guard) = self.file.lock()
+            && let Some(f) = guard.as_mut()
+        {
+            let _ = f.write_all(line.as_bytes());
+            let _ = f.flush();
         }
         println!("{}", line.trim_end());
     }
@@ -55,13 +55,11 @@ impl SimpleLogger {
         let log_path = log_dir.join("nztool.log");
         if let Ok(file) = OpenOptions::new()
             .create(true)
-            .write(true)
             .append(true)
             .open(log_path)
+            && let Ok(mut guard) = LOGGER.file.lock()
         {
-            if let Ok(mut guard) = LOGGER.file.lock() {
-                *guard = Some(file);
-            }
+            *guard = Some(file);
         }
         let _ = log::set_logger(&LOGGER).map(|()| log::set_max_level(log::LevelFilter::Info));
     }
