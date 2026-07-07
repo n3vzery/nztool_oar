@@ -1113,6 +1113,20 @@ impl eframe::App for KeyBindApp {
                                 // 3. Options (Presets) card
                                 ui.add_space(CARD_SPACING);
                                 section_card(ui, "Options", |ui| {
+                                    settings_row(ui, "Allow Duplicate Binds:", |ui| {
+                                        let mut allow_dup = s.allow_duplicate_binds;
+                                        let resp = ui.add(custom_toggle(&mut allow_dup));
+                                        if resp.changed() {
+                                            s.allow_duplicate_binds = allow_dup;
+                                            if allow_dup {
+                                                self.bind_conflict_message = None;
+                                            }
+                                            s.save_config_logged();
+                                        }
+                                        resp
+                                    });
+
+                                    ui.add_space(4.0);
                                     ui.colored_label(
                                         theme.muted,
                                         egui::RichText::new("PRESETS").strong(),

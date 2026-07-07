@@ -118,7 +118,7 @@ impl GlobalInputState {
 }
 
 pub static GLOBAL_STATE: GlobalInputState = GlobalInputState::new();
-pub static BIND_TABLE: std::sync::LazyLock<RwLock<HashMap<BindKey, FeatureId>>> =
+pub static BIND_TABLE: std::sync::LazyLock<RwLock<HashMap<BindKey, Vec<FeatureId>>>> =
     std::sync::LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[derive(Clone)]
@@ -503,6 +503,8 @@ pub struct SerializableConfig {
     #[serde(default = "default_trust_mode")]
     pub trust_mode: bool,
     #[serde(default)]
+    pub allow_duplicate_binds: bool,
+    #[serde(default)]
     pub advanced_options: AdvancedOptions,
     #[serde(default)]
     pub theme: ThemeConfig,
@@ -657,6 +659,7 @@ pub struct AppState {
     pub preset_name_input: String,
     pub double_click_button: DoubleClickButton,
     pub trust_mode: bool,
+    pub allow_duplicate_binds: bool,
     pub advanced_options: AdvancedOptions,
     pub theme: ThemeConfig,
 }
@@ -696,6 +699,9 @@ impl Default for AppState {
 
 impl AppState {
     pub fn find_bind_owner(&self, key: BindKey, excluding: FeatureId) -> Option<FeatureId> {
+        if self.allow_duplicate_binds {
+            return None;
+        }
         self.features
             .iter()
             .find(|f| f.id != excluding && f.bind_key == Some(key))
@@ -741,6 +747,7 @@ impl AppState {
             gun_tool_digit: self.gun_tool_digit,
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
+            allow_duplicate_binds: self.allow_duplicate_binds,
             advanced_options: self.advanced_options,
             theme: self.theme,
         };
@@ -784,6 +791,7 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
+        self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
         self.theme = config.theme;
         GLOBAL_STATE
@@ -852,6 +860,7 @@ impl AppState {
             gun_tool_digit: self.gun_tool_digit,
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
+            allow_duplicate_binds: self.allow_duplicate_binds,
             advanced_options: self.advanced_options,
             theme: self.theme,
         };
@@ -892,6 +901,7 @@ impl AppState {
         self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
+        self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
         self.theme = config.theme;
         GLOBAL_STATE
@@ -1057,6 +1067,7 @@ impl AppState {
             preset_name_input: String::new(),
             double_click_button: DoubleClickButton::Left,
             trust_mode: true,
+            allow_duplicate_binds: false,
             advanced_options: AdvancedOptions::default(),
             theme: ThemeConfig::default(),
         };
@@ -1142,6 +1153,7 @@ impl AppState {
         self.monitor_id = "1".to_string();
         self.double_click_button = DoubleClickButton::Left;
         self.trust_mode = true;
+        self.allow_duplicate_binds = false;
         self.advanced_options = AdvancedOptions::default();
         self.theme = ThemeConfig::default();
         GLOBAL_STATE.trust_mode.store(true, Ordering::SeqCst);
@@ -1161,14 +1173,8 @@ impl AppState {
         if let Ok(mut table) = BIND_TABLE.write() {
             table.clear();
             for feature in &self.features {
-                if let Some(key) = feature.bind_key
-                    && let Some(existing) = table.insert(key, feature.id)
-                    && existing != feature.id
-                {
-                    warn!(
-                        "Bind key {:?} assigned to both {:?} and {:?}; {:?} wins",
-                        key, existing, feature.id, feature.id
-                    );
+                if let Some(key) = feature.bind_key {
+                    table.entry(key).or_default().push(feature.id);
                 }
             }
         }

@@ -1,5 +1,7 @@
 use crate::features::{BindKey, DoubleClickButton, FeatureId};
-use crate::state::{AppState, BIND_TABLE, GLOBAL_STATE, InputState, is_game_focused, safe_lock};
+use crate::state::{
+    AdvancedOptions, AppState, BIND_TABLE, GLOBAL_STATE, InputState, is_game_focused, safe_lock,
+};
 use crate::worker::{Worker, WorkerMessage};
 use log::{error, info};
 use rdev::{Event, EventType, Key, grab};
@@ -10,6 +12,176 @@ use std::thread;
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+#[derive(Clone, Copy)]
+struct FeatureSnapshot {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    tips_y: i32,
+    restart_y: i32,
+    hack_y: i32,
+    hack2_y: i32,
+    hack_esc_y: i32,
+    gun_digit: u32,
+    double_click_btn: DoubleClickButton,
+    options: AdvancedOptions,
+}
+
+impl FeatureSnapshot {
+    fn from_state(s: &AppState) -> Self {
+        Self {
+            x: s.x_offset,
+            y: s.y_offset,
+            w: s.width,
+            h: s.height,
+            tips_y: s.tips_skip_y_offset,
+            restart_y: s.restart_y_offset,
+            hack_y: s.hacking_y_offset,
+            hack2_y: s.hacking2_y_offset,
+            hack_esc_y: s.hacking_esc_y_offset,
+            gun_digit: s.gun_tool_digit,
+            double_click_btn: s.double_click_button,
+            options: s.advanced_options,
+        }
+    }
+}
+
+fn bound_feature_ids(key: &BindKey) -> Vec<FeatureId> {
+    BIND_TABLE
+        .read()
+        .ok()
+        .and_then(|table| table.get(key).cloned())
+        .unwrap_or_default()
+}
+
+fn is_feature_enabled(feature_id: FeatureId) -> bool {
+    GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst)
+}
+
+fn worker_message_for(feature_id: FeatureId, snap: &FeatureSnapshot) -> Option<WorkerMessage> {
+    match feature_id {
+        FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
+        FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage(snap.options)),
+        FeatureId::HackingClickMtd => Some(WorkerMessage::HackingClickMtd {
+            x: snap.x,
+            y: snap.y,
+            w: snap.w,
+            h: snap.h,
+            offset_y: snap.hack_y,
+            options: snap.options,
+        }),
+        FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
+            x: snap.x,
+            y: snap.y,
+            w: snap.w,
+            h: snap.h,
+            offset_y: snap.hack2_y,
+            options: snap.options,
+        }),
+        FeatureId::HackingEscMtd => Some(WorkerMessage::HackingEscMtd {
+            x: snap.x,
+            y: snap.y,
+            w: snap.w,
+            h: snap.h,
+            offset_y: snap.hack_esc_y,
+            options: snap.options,
+        }),
+        FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
+            x: snap.x,
+            w: snap.w,
+            y: snap.y + snap.tips_y,
+            options: snap.options,
+        }),
+        FeatureId::Restart => Some(WorkerMessage::Restart {
+            x: snap.x,
+            w: snap.w,
+            y: snap.y + snap.restart_y,
+            options: snap.options,
+        }),
+        FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(snap.options)),
+        FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(snap.options)),
+        FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
+            digit: snap.gun_digit,
+            options: snap.options,
+        }),
+        FeatureId::QuickExit => Some(WorkerMessage::QuickExit {
+            x: snap.x,
+            y: snap.y,
+            options: snap.options,
+        }),
+        FeatureId::DoubleClick => Some(WorkerMessage::DoubleClick(
+            snap.double_click_btn,
+            snap.options,
+        )),
+        _ => None,
+    }
+}
+
+/// Activates one feature. Returns true if the input event should be consumed.
+fn activate_feature(
+    feature_id: FeatureId,
+    input: &InputState,
+    tx: &mpsc::Sender<WorkerMessage>,
+    snap: &FeatureSnapshot,
+) -> bool {
+    if !is_feature_enabled(feature_id) {
+        return false;
+    }
+
+    if feature_id == FeatureId::ToggleAllMacros {
+        let _ = input.toggle_all_macros_disabled();
+        return true;
+    }
+
+    if input.are_all_macros_disabled() {
+        return false;
+    }
+
+    if feature_id == FeatureId::AutoClicker {
+        let _ = input.toggle_autoclicker();
+        return true;
+    }
+
+    if feature_id == FeatureId::Bhop {
+        let _ = input.toggle_bhop();
+        return true;
+    }
+
+    if feature_id == FeatureId::KeepItemClicker {
+        let _ = input.toggle_lmb_hold();
+        return true;
+    }
+
+    if let Some(msg) = worker_message_for(feature_id, snap) {
+        let _ = tx.send(msg);
+        return true;
+    }
+
+    false
+}
+
+fn activate_bound_features(
+    bind_key: BindKey,
+    input: &InputState,
+    tx: &mpsc::Sender<WorkerMessage>,
+    snap: &FeatureSnapshot,
+) -> bool {
+    let mut consumed = false;
+    for feature_id in bound_feature_ids(&bind_key) {
+        if activate_feature(feature_id, input, tx, snap) {
+            consumed = true;
+        }
+    }
+    consumed
+}
+
+fn has_enabled_binding(bind_key: &BindKey) -> bool {
+    bound_feature_ids(bind_key)
+        .into_iter()
+        .any(is_feature_enabled)
+}
 
 // globals for mouse hook to dispatch xbutton events
 pub static MOUSE_HOOK_TX: OnceLock<mpsc::Sender<WorkerMessage>> = OnceLock::new();
@@ -47,21 +219,7 @@ pub unsafe extern "system" fn low_level_mouse_proc(
                         BindKey::Mouse5
                     };
 
-                    // check if this button is bound to any enabled feature
-                    let is_bound = if is_game_focused() {
-                        if let Ok(table) = BIND_TABLE.read() {
-                            if let Some(&feature_id) = table.get(&bind_key) {
-                                GLOBAL_STATE.feature_enabled[feature_id as usize]
-                                    .load(Ordering::SeqCst)
-                            } else {
-                                false
-                            }
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    };
+                    let is_bound = is_game_focused() && has_enabled_binding(&bind_key);
 
                     if is_bound {
                         // only dispatch macro on button down, not up
@@ -105,106 +263,14 @@ pub fn handle_mouse_bind(bind_key: BindKey) {
         return;
     };
 
-    let Some(s) = safe_lock(state) else {
-        return;
+    let snap = {
+        let Some(s) = safe_lock(state) else {
+            return;
+        };
+        FeatureSnapshot::from_state(&s)
     };
 
-    let Some(feature) = s
-        .features
-        .iter()
-        .find(|f| f.enabled && f.bind_key == Some(bind_key))
-    else {
-        return;
-    };
-
-    let feature_id = feature.id;
-    let x = s.x_offset;
-    let y = s.y_offset;
-    let w = s.width;
-    let h = s.height;
-    let tips_y = s.tips_skip_y_offset;
-    let restart_y = s.restart_y_offset;
-    let hack_y = s.hacking_y_offset;
-    let hack2_y = s.hacking2_y_offset;
-    let hack_esc_y = s.hacking_esc_y_offset;
-    let gun_digit = s.gun_tool_digit;
-    let double_click_btn = s.double_click_button;
-    let options = s.advanced_options;
-    drop(s);
-
-    if feature_id == FeatureId::ToggleAllMacros {
-        let _ = input.toggle_all_macros_disabled();
-        return;
-    }
-    if input.are_all_macros_disabled() {
-        return;
-    }
-    if feature_id == FeatureId::AutoClicker {
-        let _ = input.toggle_autoclicker();
-        return;
-    }
-    if feature_id == FeatureId::Bhop {
-        let _ = input.toggle_bhop();
-        return;
-    }
-    if feature_id == FeatureId::KeepItemClicker {
-        let _ = input.toggle_lmb_hold();
-        return;
-    }
-
-    let msg = match feature_id {
-        FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
-        FeatureId::NoFallDamage => Some(WorkerMessage::NoFallDamage(options)),
-        FeatureId::HackingClickMtd => Some(WorkerMessage::HackingClickMtd {
-            x,
-            y,
-            w,
-            h,
-            offset_y: hack_y,
-            options,
-        }),
-        FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
-            x,
-            y,
-            w,
-            h,
-            offset_y: hack2_y,
-            options,
-        }),
-        FeatureId::HackingEscMtd => Some(WorkerMessage::HackingEscMtd {
-            x,
-            y,
-            w,
-            h,
-            offset_y: hack_esc_y,
-            options,
-        }),
-        FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
-            x,
-            w,
-            y: y + tips_y,
-            options,
-        }),
-        FeatureId::Restart => Some(WorkerMessage::Restart {
-            x,
-            w,
-            y: y + restart_y,
-            options,
-        }),
-        FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(options)),
-        FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(options)),
-        FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
-            digit: gun_digit,
-            options,
-        }),
-        FeatureId::QuickExit => Some(WorkerMessage::QuickExit { x, y, options }),
-        FeatureId::DoubleClick => Some(WorkerMessage::DoubleClick(double_click_btn, options)),
-        _ => None,
-    };
-
-    if let Some(m) = msg {
-        let _ = tx.send(m);
-    }
+    let _ = activate_bound_features(bind_key, input, tx, &snap);
 }
 
 /// Low-level keyboard hook callback. Must only be registered via `SetWindowsHookExW`.
@@ -418,22 +484,15 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 && shift_down
                 && !prev_shift
             {
-                let is_shift_toggle_bound_and_enabled = {
-                    if let Ok(table) = BIND_TABLE.read() {
-                        [Key::ShiftLeft, Key::ShiftRight].iter().any(|&shift_key| {
-                            table
-                                .get(&BindKey::Keyboard(shift_key))
-                                .is_some_and(|&feature_id| {
-                                    feature_id == FeatureId::ShiftToggle
-                                        && GLOBAL_STATE.feature_enabled
-                                            [FeatureId::ShiftToggle as usize]
-                                            .load(Ordering::SeqCst)
-                                })
-                        })
-                    } else {
-                        false
-                    }
-                };
+                let is_shift_toggle_bound_and_enabled = [Key::ShiftLeft, Key::ShiftRight]
+                    .iter()
+                    .any(|&shift_key| {
+                        bound_feature_ids(&BindKey::Keyboard(shift_key))
+                            .iter()
+                            .any(|&feature_id| {
+                                feature_id == FeatureId::ShiftToggle && is_feature_enabled(feature_id)
+                            })
+                    });
                 if is_shift_toggle_bound_and_enabled {
                     let _ = worker_tx_mod.send(WorkerMessage::ShiftToggle);
                 }
@@ -635,130 +694,26 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             };
 
             if let Some(key) = matched_key {
-                let matched_feature = {
-                    if let Ok(table) = BIND_TABLE.read() {
-                        table.get(&key).copied()
-                    } else {
-                        None
-                    }
-                };
+                let feature_ids = bound_feature_ids(&key);
+                if !feature_ids.is_empty()
+                    && feature_ids
+                        .iter()
+                        .any(|&feature_id| rdev_should_defer(key, feature_id))
+                {
+                    return Some(event);
+                }
 
-                if let Some(feature_id) = matched_feature {
-                    if rdev_should_defer(key, feature_id) {
-                        return Some(event);
-                    }
-
-                    let is_enabled =
-                        GLOBAL_STATE.feature_enabled[feature_id as usize].load(Ordering::SeqCst);
-                    if is_enabled {
-                        // Handle toggle features immediately without locking State
-                        if feature_id == FeatureId::ToggleAllMacros {
-                            let _ = input_hotkey.toggle_all_macros_disabled();
-                            return None;
-                        }
-
-                        if input_hotkey.are_all_macros_disabled() {
+                if feature_ids.iter().any(|&id| is_feature_enabled(id)) {
+                    let snap = {
+                        let Some(s) = safe_lock(&state_clone_hk) else {
+                            error!("Failed to lock state in hotkey callback");
                             return Some(event);
-                        }
-
-                        if feature_id == FeatureId::AutoClicker {
-                            let _ = input_hotkey.toggle_autoclicker();
-                            return None;
-                        }
-
-                        if feature_id == FeatureId::Bhop {
-                            let _ = input_hotkey.toggle_bhop();
-                            return None;
-                        }
-
-                        if feature_id == FeatureId::KeepItemClicker {
-                            let _ = input_hotkey.toggle_lmb_hold();
-                            return None;
-                        }
-
-                        // For other features, minimal lock scope to copy needed data
-                        let feature_action = {
-                            let Some(s) = safe_lock(&state_clone_hk) else {
-                                error!("Failed to lock state in hotkey callback");
-                                return Some(event);
-                            };
-
-                            let x = s.x_offset;
-                            let y = s.y_offset;
-                            let w = s.width;
-                            let h = s.height;
-                            let tips_y = s.tips_skip_y_offset;
-                            let restart_y = s.restart_y_offset;
-                            let hack_y = s.hacking_y_offset;
-                            let hack2_y = s.hacking2_y_offset;
-                            let hack_esc_y = s.hacking_esc_y_offset;
-                            let gun_digit = s.gun_tool_digit;
-                            let double_click_btn = s.double_click_button;
-                            let options = s.advanced_options;
-
-                            match feature_id {
-                                FeatureId::ShiftToggle => Some(WorkerMessage::ShiftToggle),
-                                FeatureId::NoFallDamage => {
-                                    Some(WorkerMessage::NoFallDamage(options))
-                                }
-                                FeatureId::HackingClickMtd => {
-                                    Some(WorkerMessage::HackingClickMtd {
-                                        x,
-                                        y,
-                                        w,
-                                        h,
-                                        offset_y: hack_y,
-                                        options,
-                                    })
-                                }
-                                FeatureId::HackingJumpMtd => Some(WorkerMessage::HackingJumpMtd {
-                                    x,
-                                    y,
-                                    w,
-                                    h,
-                                    offset_y: hack2_y,
-                                    options,
-                                }),
-                                FeatureId::HackingEscMtd => Some(WorkerMessage::HackingEscMtd {
-                                    x,
-                                    y,
-                                    w,
-                                    h,
-                                    offset_y: hack_esc_y,
-                                    options,
-                                }),
-                                FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
-                                    x,
-                                    w,
-                                    y: y + tips_y,
-                                    options,
-                                }),
-                                FeatureId::Restart => Some(WorkerMessage::Restart {
-                                    x,
-                                    w,
-                                    y: y + restart_y,
-                                    options,
-                                }),
-                                FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(options)),
-                                FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(options)),
-                                FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
-                                    digit: gun_digit,
-                                    options,
-                                }),
-                                FeatureId::QuickExit => {
-                                    Some(WorkerMessage::QuickExit { x, y, options })
-                                }
-                                FeatureId::DoubleClick => {
-                                    Some(WorkerMessage::DoubleClick(double_click_btn, options))
-                                }
-                                _ => None,
-                            }
                         };
+                        FeatureSnapshot::from_state(&s)
+                    };
 
-                        if let Some(action) = feature_action {
-                            let _ = worker_tx_hk.send(action);
-                            return None;
-                        }
+                    if activate_bound_features(key, &input_hotkey, &worker_tx_hk, &snap) {
+                        return None;
                     }
                 }
             }
