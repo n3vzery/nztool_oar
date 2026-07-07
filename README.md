@@ -247,6 +247,22 @@ The script:
 3. computes SHA256;
 4. copies `nztool_oar.exe` and `nztool_oar.exe.sha256` to `dist\`.
 
+**Automated GitHub Release (recommended):**
+
+Pushing a version tag to [nztool_oar](https://github.com/n3vzery/nztool_oar) triggers [GitHub Actions](.github/workflows/release.yml). The workflow builds the release binary, writes `nztool_oar.exe.sha256` (64 lowercase hex chars, no trailing newline), and attaches both files to the GitHub Release. Auto-update requires both assets.
+
+```powershell
+# 1. Bump version in Cargo.toml, commit, push main to both remotes
+git push origin main
+git push prod main
+
+# 2. Tag and push to prod (public releases repo)
+git tag v3.4.3
+git push prod v3.4.3
+```
+
+The tag must match `Cargo.toml` (e.g. tag `v3.4.3` → `version = "3.4.3"`).
+
 ### 4. Run the built binary
 
 ```powershell
@@ -259,7 +275,8 @@ The script:
 nztool_oar/
 ├── Cargo.toml          # deps and version
 ├── build.rs            # compiles app.rc (icon, manifest)
-├── build_release.ps1   # release + SHA256 + dist/
+├── build_release.ps1   # local release + SHA256 + dist/
+├── .github/workflows/  # CI: tag push -> release build on Windows
 ├── src/
 │   ├── main.rs         # entry point, egui window
 │   ├── ui.rs           # UI

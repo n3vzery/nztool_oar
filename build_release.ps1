@@ -99,11 +99,14 @@ Write-Host ""
 Write-Host "==> Done. Files ready to upload are in:" -ForegroundColor Cyan
 Write-Host "    $distDir" -ForegroundColor White
 Write-Host ""
-Write-Host "Next steps:" -ForegroundColor Cyan
-Write-Host "  1. git tag v$version"
-Write-Host "  2. git push origin v$version"
-Write-Host "  3. Draft a new GitHub Release for tag v$version"
-Write-Host "  4. Drag BOTH files from '$distDir' into the release assets"
+Write-Host "Next steps (GitHub Actions release):" -ForegroundColor Cyan
+Write-Host "  1. Commit and push main to origin and prod"
+Write-Host "  2. git tag v$version"
+Write-Host "  3. git push prod v$version"
+Write-Host "     -> Actions builds nztool_oar.exe + nztool_oar.exe.sha256 and publishes the release"
+Write-Host ""
+Write-Host "Manual upload (optional):" -ForegroundColor Cyan
+Write-Host "  Drag BOTH files from '$distDir' into the GitHub Release assets"
 Write-Host ""
 
 # open the dist folder in Explorer for convenience

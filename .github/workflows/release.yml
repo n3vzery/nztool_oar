@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    # Public releases (and auto-update) live on nztool_oar only.
+    if: github.repository == 'n3vzery/nztool_oar'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Cargo.toml version matches tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tagVersion = "${{ github.ref_name }}".TrimStart("v")
+          $cargoLine = Select-String -Path Cargo.toml -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $cargoLine) { throw "Could not read version from Cargo.toml" }
+          $cargoVersion = $cargoLine.Matches[0].Groups[1].Value
+          if ($tagVersion -ne $cargoVersion) {
+            throw "Tag v$tagVersion does not match Cargo.toml version $cargoVersion"
+          }
+          Write-Host "Version OK: $cargoVersion"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package exe and SHA256 checksum
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exePath = "target\release\nztool_oar.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Build succeeded but exe not found at $exePath"
+          }
+
+          # 64 lowercase hex chars, no trailing newline (required by auto-update).
+          $hash = (Get-FileHash $exePath -Algorithm SHA256).Hash.ToLower()
+          if ($hash.Length -ne 64) {
+            throw "Unexpected SHA256 length: $($hash.Length)"
+          }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $exePath dist\nztool_oar.exe -Force
+          Set-Content -Path dist\nztool_oar.exe.sha256 -Value $hash -NoNewline
+
+          Write-Host "SHA256: $hash"
+          Write-Host "dist\nztool_oar.exe.sha256:"
+          Get-Content dist\nztool_oar.exe.sha256 -Raw | ForEach-Object { "'$_'" }
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Release ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/nztool_oar.exe
+            dist/nztool_oar.exe.sha256
