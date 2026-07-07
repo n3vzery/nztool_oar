@@ -543,81 +543,78 @@ fn render_custom_title_bar(ctx: &egui::Context, theme: UiTheme) {
         });
 }
 
+fn resize_direction_at_pointer(
+    rect: egui::Rect,
+    pointer: egui::Pos2,
+    border: f32,
+) -> Option<(egui::viewport::ResizeDirection, egui::CursorIcon)> {
+    let on_left = pointer.x < rect.left() + border;
+    let on_right = pointer.x > rect.right() - border;
+    let on_top = pointer.y < rect.top() + border;
+    let on_bottom = pointer.y > rect.bottom() - border;
+
+    match (on_left, on_right, on_top, on_bottom) {
+        (true, _, true, _) => Some((
+            egui::viewport::ResizeDirection::NorthWest,
+            egui::CursorIcon::ResizeNwSe,
+        )),
+        (_, true, true, _) => Some((
+            egui::viewport::ResizeDirection::NorthEast,
+            egui::CursorIcon::ResizeNeSw,
+        )),
+        (true, _, _, true) => Some((
+            egui::viewport::ResizeDirection::SouthWest,
+            egui::CursorIcon::ResizeNeSw,
+        )),
+        (_, true, _, true) => Some((
+            egui::viewport::ResizeDirection::SouthEast,
+            egui::CursorIcon::ResizeNwSe,
+        )),
+        (true, _, _, _) => Some((
+            egui::viewport::ResizeDirection::West,
+            egui::CursorIcon::ResizeHorizontal,
+        )),
+        (_, true, _, _) => Some((
+            egui::viewport::ResizeDirection::East,
+            egui::CursorIcon::ResizeHorizontal,
+        )),
+        (_, _, true, _) => Some((
+            egui::viewport::ResizeDirection::North,
+            egui::CursorIcon::ResizeVertical,
+        )),
+        (_, _, _, true) => Some((
+            egui::viewport::ResizeDirection::South,
+            egui::CursorIcon::ResizeVertical,
+        )),
+        _ => None,
+    }
+}
+
 fn render_window_resize_handles(ctx: &egui::Context) {
     if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
         return;
     }
 
-    let rect = ctx.screen_rect();
-    let b = WINDOW_RESIZE_BORDER;
-    let w = rect.width();
-    let h = rect.height();
-
-    struct ResizeEdge {
-        rect: egui::Rect,
-        direction: egui::viewport::ResizeDirection,
-        cursor: egui::CursorIcon,
+    if ctx.wants_pointer_input() {
+        return;
     }
 
-    let edges = [
-        ResizeEdge {
-            rect: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(b, h)),
-            direction: egui::viewport::ResizeDirection::West,
-            cursor: egui::CursorIcon::ResizeHorizontal,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_max(egui::pos2(w - b, 0.0), egui::pos2(w, h)),
-            direction: egui::viewport::ResizeDirection::East,
-            cursor: egui::CursorIcon::ResizeHorizontal,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(w, b)),
-            direction: egui::viewport::ResizeDirection::North,
-            cursor: egui::CursorIcon::ResizeVertical,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_max(egui::pos2(0.0, h - b), egui::pos2(w, h)),
-            direction: egui::viewport::ResizeDirection::South,
-            cursor: egui::CursorIcon::ResizeVertical,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(b, b)),
-            direction: egui::viewport::ResizeDirection::NorthWest,
-            cursor: egui::CursorIcon::ResizeNwSe,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_size(egui::pos2(w - b, 0.0), egui::vec2(b, b)),
-            direction: egui::viewport::ResizeDirection::NorthEast,
-            cursor: egui::CursorIcon::ResizeNeSw,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_size(egui::pos2(0.0, h - b), egui::vec2(b, b)),
-            direction: egui::viewport::ResizeDirection::SouthWest,
-            cursor: egui::CursorIcon::ResizeNeSw,
-        },
-        ResizeEdge {
-            rect: egui::Rect::from_min_size(egui::pos2(w - b, h - b), egui::vec2(b, b)),
-            direction: egui::viewport::ResizeDirection::SouthEast,
-            cursor: egui::CursorIcon::ResizeNwSe,
-        },
-    ];
+    let rect = ctx.screen_rect();
+    let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
 
-    egui::Area::new(egui::Id::new("window_resize_handles"))
-        .order(egui::Order::Foreground)
-        .interactable(true)
-        .fixed_pos(rect.min)
-        .show(ctx, |ui| {
-            for edge in edges {
-                let response = ui.allocate_rect(edge.rect, egui::Sense::click());
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(edge.cursor);
-                }
-                if response.clicked() {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::BeginResize(edge.direction));
-                }
-            }
-        });
+    let Some((direction, cursor)) =
+        resize_direction_at_pointer(rect, pointer, WINDOW_RESIZE_BORDER)
+    else {
+        return;
+    };
+
+    ctx.set_cursor_icon(cursor);
+
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+    }
 }
 
 fn active_theme(ui: &egui::Ui) -> UiTheme {

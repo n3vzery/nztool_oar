@@ -2082,7 +2082,7 @@ dependencies = [
 
 [[package]]
 name = "nztool_oar"
-version = "3.4.3"
+version = "3.4.5"
 dependencies = [
  "eframe",
  "image",

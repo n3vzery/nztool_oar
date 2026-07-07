@@ -2,6 +2,14 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.4.5
+
+### Fix
+
+- Fixed broken UI input in v3.4.4 (resize overlay blocked all clicks and drags)
+
+---
+
 ## v3.4.4
 
 ### UI
