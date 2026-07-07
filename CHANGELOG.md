@@ -2,6 +2,15 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.4.4
+
+### UI
+
+- Fixed window resize with custom title bar (drag edges and corners to resize)
+- Minimum window size lowered to 560x460
+
+---
+
 ## v3.4.3
 
 ### Themes
