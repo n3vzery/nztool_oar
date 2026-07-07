@@ -410,7 +410,8 @@ pub enum ThemePreset {
     Gruvbox,
     Amber,
     Ice,
-    Tsar,
+    #[serde(rename = "Czar", alias = "Tsar", alias = "tsar", alias = "czar")]
+    Czar,
     Nord,
     Sakura,
     Forest,
@@ -428,17 +429,23 @@ pub enum ThemePreset {
     Synthwave,
     Material,
     Everforest,
+    KanagawaWave,
+    KanagawaDragon,
+    RosePine,
+    MidnightFrost,
+    NightOwl,
+    Iceberg,
     Custom,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 24] = [
+    pub const ALL: [ThemePreset; 30] = [
         ThemePreset::Default,
         ThemePreset::Lime,
         ThemePreset::Gruvbox,
         ThemePreset::Amber,
         ThemePreset::Ice,
-        ThemePreset::Tsar,
+        ThemePreset::Czar,
         ThemePreset::Nord,
         ThemePreset::Sakura,
         ThemePreset::Forest,
@@ -456,6 +463,12 @@ impl ThemePreset {
         ThemePreset::Synthwave,
         ThemePreset::Material,
         ThemePreset::Everforest,
+        ThemePreset::KanagawaWave,
+        ThemePreset::KanagawaDragon,
+        ThemePreset::RosePine,
+        ThemePreset::MidnightFrost,
+        ThemePreset::NightOwl,
+        ThemePreset::Iceberg,
         ThemePreset::Custom,
     ];
 }
@@ -468,7 +481,7 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::Gruvbox => write!(f, "Gruvbox"),
             ThemePreset::Amber => write!(f, "Amber"),
             ThemePreset::Ice => write!(f, "Ice"),
-            ThemePreset::Tsar => write!(f, "Tsar"),
+            ThemePreset::Czar => write!(f, "Czar"),
             ThemePreset::Nord => write!(f, "Nord"),
             ThemePreset::Sakura => write!(f, "Sakura"),
             ThemePreset::Forest => write!(f, "Forest"),
@@ -478,7 +491,7 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::Ocean => write!(f, "Ocean"),
             ThemePreset::Dracula => write!(f, "Dracula"),
             ThemePreset::Monokai => write!(f, "Monokai"),
-            ThemePreset::Catppuccin => write!(f, "Catppuccin"),
+            ThemePreset::Catppuccin => write!(f, "Catppuccin Mocha"),
             ThemePreset::TokyoNight => write!(f, "Tokyo Night"),
             ThemePreset::OneDark => write!(f, "One Dark"),
             ThemePreset::Solarized => write!(f, "Solarized"),
@@ -486,6 +499,12 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::Synthwave => write!(f, "Synthwave"),
             ThemePreset::Material => write!(f, "Material"),
             ThemePreset::Everforest => write!(f, "Everforest"),
+            ThemePreset::KanagawaWave => write!(f, "Kanagawa Wave"),
+            ThemePreset::KanagawaDragon => write!(f, "Kanagawa Dragon"),
+            ThemePreset::RosePine => write!(f, "Rose Pine"),
+            ThemePreset::MidnightFrost => write!(f, "Midnight Frost"),
+            ThemePreset::NightOwl => write!(f, "Night Owl"),
+            ThemePreset::Iceberg => write!(f, "Iceberg"),
             ThemePreset::Custom => write!(f, "Custom"),
         }
     }

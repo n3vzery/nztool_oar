@@ -4,7 +4,7 @@
 
 **Макро-утилита для [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Горячие клавиши и автоматизации с графическим интерфейсом. Только Windows.
 
-Текущая версия: **3.4.2**
+Текущая версия: **3.4.3**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 
@@ -152,7 +152,7 @@ nztool oar это десктопное приложение на Rust с инт�
 
 ### Темы
 
-**Advanced** → карточка **Theme**: 23 пресета, включая Default, Lime, Gruvbox, Amber, Ice, Tsar, Nord, Sakura, Forest, Midnight, Rose, Sunset, Ocean, Dracula, Monokai, Catppuccin, Tokyo Night, One Dark, Solarized, GitHub Dark, Synthwave, Material, Everforest, или Custom (свои цвета).
+**Advanced** → карточка **Theme**: 29 пресетов, включая Default, Lime, Gruvbox, Amber, Ice, Czar, Nord, Sakura, Forest, Midnight, Rose, Sunset, Ocean, Dracula, Monokai, Catppuccin Mocha, Tokyo Night, One Dark, Solarized, GitHub Dark, Synthwave, Material, Everforest, Kanagawa Wave, Kanagawa Dragon, Rose Pine, Midnight Frost, Night Owl, Iceberg, или Custom (свои цвета).
 
 ### Разное (вкладка Main)
 
