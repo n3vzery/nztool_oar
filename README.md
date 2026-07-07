@@ -4,7 +4,8 @@
 
 Current version: **3.4.2**
 
-![nztool oar interface](https://github.com/user-attachments/assets/fbde078c-fb62-42d6-a6e0-8730048f8f02)
+<img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
+
 
 ---
 
