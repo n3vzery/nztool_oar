@@ -70,6 +70,7 @@ const FEATURE_GROUPS: &[(&str, &[FeatureId])] = &[
 const SIDEBAR_WIDTH: f32 = 70.0;
 const TITLE_BAR_HEIGHT: f32 = 32.0;
 const TITLE_BAR_BTN_WIDTH: f32 = 46.0;
+const WINDOW_RESIZE_BORDER: f32 = 6.0;
 const CARD_RADIUS: f32 = 6.0;
 const CARD_PADDING: f32 = 12.0;
 const ROW_HEIGHT: f32 = 27.0;
@@ -539,6 +540,83 @@ fn render_custom_title_bar(ctx: &egui::Context, theme: UiTheme) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+        });
+}
+
+fn render_window_resize_handles(ctx: &egui::Context) {
+    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        return;
+    }
+
+    let rect = ctx.screen_rect();
+    let b = WINDOW_RESIZE_BORDER;
+    let w = rect.width();
+    let h = rect.height();
+
+    struct ResizeEdge {
+        rect: egui::Rect,
+        direction: egui::viewport::ResizeDirection,
+        cursor: egui::CursorIcon,
+    }
+
+    let edges = [
+        ResizeEdge {
+            rect: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(b, h)),
+            direction: egui::viewport::ResizeDirection::West,
+            cursor: egui::CursorIcon::ResizeHorizontal,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_max(egui::pos2(w - b, 0.0), egui::pos2(w, h)),
+            direction: egui::viewport::ResizeDirection::East,
+            cursor: egui::CursorIcon::ResizeHorizontal,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(w, b)),
+            direction: egui::viewport::ResizeDirection::North,
+            cursor: egui::CursorIcon::ResizeVertical,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_max(egui::pos2(0.0, h - b), egui::pos2(w, h)),
+            direction: egui::viewport::ResizeDirection::South,
+            cursor: egui::CursorIcon::ResizeVertical,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(b, b)),
+            direction: egui::viewport::ResizeDirection::NorthWest,
+            cursor: egui::CursorIcon::ResizeNwSe,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_size(egui::pos2(w - b, 0.0), egui::vec2(b, b)),
+            direction: egui::viewport::ResizeDirection::NorthEast,
+            cursor: egui::CursorIcon::ResizeNeSw,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_size(egui::pos2(0.0, h - b), egui::vec2(b, b)),
+            direction: egui::viewport::ResizeDirection::SouthWest,
+            cursor: egui::CursorIcon::ResizeNeSw,
+        },
+        ResizeEdge {
+            rect: egui::Rect::from_min_size(egui::pos2(w - b, h - b), egui::vec2(b, b)),
+            direction: egui::viewport::ResizeDirection::SouthEast,
+            cursor: egui::CursorIcon::ResizeNwSe,
+        },
+    ];
+
+    egui::Area::new(egui::Id::new("window_resize_handles"))
+        .order(egui::Order::Foreground)
+        .interactable(true)
+        .fixed_pos(rect.min)
+        .show(ctx, |ui| {
+            for edge in edges {
+                let response = ui.allocate_rect(edge.rect, egui::Sense::click());
+                if response.hovered() {
+                    ui.ctx().set_cursor_icon(edge.cursor);
+                }
+                if response.clicked() {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::BeginResize(edge.direction));
+                }
+            }
         });
 }
 
@@ -2308,6 +2386,8 @@ impl eframe::App for KeyBindApp {
                     // managed from the "Options" card on the Main dashboard (Tab 0).
                 });
             });
+
+        render_window_resize_handles(ctx);
     }
 }
 

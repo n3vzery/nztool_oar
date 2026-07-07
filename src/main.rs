@@ -43,7 +43,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([680.0, 560.0])
-            .with_min_inner_size([680.0, 560.0])
+            .with_min_inner_size([560.0, 460.0])
             .with_resizable(true)
             .with_decorations(false)
             .with_transparent(false)
