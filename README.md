@@ -4,7 +4,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.4.5**
+Current version: **3.4.6**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 

@@ -2,6 +2,14 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.4.6
+
+### Fix
+
+- Fixed window resize with custom title bar: thin edge zones (8px) that do not block UI clicks
+
+---
+
 ## v3.4.5
 
 ### Fix
