@@ -2,19 +2,19 @@
 
 ### 6 new themes
 
-- **Kanagawa Wave** — dark background, soft blue accents
-- **Kanagawa Dragon** — deep red/gold palette
-- **Rose Pine** — Rosé Pine inspired colors
-- **Midnight Frost** — cold dark UI with icy blue highlight
-- **Night Owl** — Night Owl editor palette
-- **Iceberg** — cool gray-blue tones
+- **Kanagawa Wave**: dark background, soft blue accents
+- **Kanagawa Dragon**: deep red/gold palette
+- **Rose Pine**: Rose Pine inspired colors
+- **Midnight Frost**: cold dark UI with icy blue highlight
+- **Night Owl**: Night Owl editor palette
+- **Iceberg**: cool gray-blue tones
 
 ### Theme updates
 
 - **Tsar** renamed to **Czar** (saved configs with `Tsar` still work)
 - **Catppuccin** label updated to **Catppuccin Mocha**
 
-You now have **29 presets** + Custom in **Advanced → Theme**.
+You now have **29 presets** + Custom in **Advanced > Theme**.
 
 ### Docs
 

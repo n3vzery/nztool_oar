@@ -53,7 +53,7 @@ Total: **29 presets** + Custom.
 
 ### Settings
 
-- Moved **Allow Duplicate Binds** checkbox to Advanced → Monitor & Window
+- Moved **Allow Duplicate Binds** checkbox to Advanced > Monitor & Window
 
 ---
 
