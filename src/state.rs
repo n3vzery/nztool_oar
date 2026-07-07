@@ -410,16 +410,32 @@ pub enum ThemePreset {
     Gruvbox,
     Amber,
     Ice,
+    Tsar,
+    Nord,
+    Sakura,
+    Forest,
+    Midnight,
+    Rose,
+    Sunset,
+    Ocean,
     Custom,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 6] = [
+    pub const ALL: [ThemePreset; 14] = [
         ThemePreset::Default,
         ThemePreset::Lime,
         ThemePreset::Gruvbox,
         ThemePreset::Amber,
         ThemePreset::Ice,
+        ThemePreset::Tsar,
+        ThemePreset::Nord,
+        ThemePreset::Sakura,
+        ThemePreset::Forest,
+        ThemePreset::Midnight,
+        ThemePreset::Rose,
+        ThemePreset::Sunset,
+        ThemePreset::Ocean,
         ThemePreset::Custom,
     ];
 }
@@ -432,6 +448,14 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::Gruvbox => write!(f, "Gruvbox"),
             ThemePreset::Amber => write!(f, "Amber"),
             ThemePreset::Ice => write!(f, "Ice"),
+            ThemePreset::Tsar => write!(f, "Tsar"),
+            ThemePreset::Nord => write!(f, "Nord"),
+            ThemePreset::Sakura => write!(f, "Sakura"),
+            ThemePreset::Forest => write!(f, "Forest"),
+            ThemePreset::Midnight => write!(f, "Midnight"),
+            ThemePreset::Rose => write!(f, "Rose"),
+            ThemePreset::Sunset => write!(f, "Sunset"),
+            ThemePreset::Ocean => write!(f, "Ocean"),
             ThemePreset::Custom => write!(f, "Custom"),
         }
     }
