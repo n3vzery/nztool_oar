@@ -501,17 +501,12 @@ fn render_custom_title_bar(ctx: &egui::Context, theme: UiTheme) {
 
                 let buttons_width = TITLE_BAR_BTN_WIDTH * 3.0;
                 let drag_width = (ui.available_width() - buttons_width).max(0.0);
-                let (drag_rect, drag_response) = ui.allocate_exact_size(
-                    egui::vec2(drag_width, TITLE_BAR_HEIGHT),
-                    egui::Sense::click_and_drag(),
-                );
-
-                if drag_response.drag_started() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                if drag_response.double_clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-                }
+                let drag_rect = ui
+                    .allocate_exact_size(
+                        egui::vec2(drag_width, TITLE_BAR_HEIGHT),
+                        egui::Sense::hover(),
+                    )
+                    .0;
 
                 ui.painter().text(
                     drag_rect.left_center() + egui::vec2(14.0, 0.0),
@@ -541,116 +536,6 @@ fn render_custom_title_bar(ctx: &egui::Context, theme: UiTheme) {
                 }
             });
         });
-}
-
-struct WindowResizeZone {
-    id: &'static str,
-    rect: egui::Rect,
-    direction: egui::viewport::ResizeDirection,
-    cursor: egui::CursorIcon,
-}
-
-fn render_window_resize_zone(ctx: &egui::Context, zone: WindowResizeZone) {
-    egui::Area::new(egui::Id::new(zone.id))
-        .order(egui::Order::Foreground)
-        .interactable(true)
-        .fixed_pos(zone.rect.min)
-        .show(ctx, |ui| {
-            let (_, response) =
-                ui.allocate_exact_size(zone.rect.size(), egui::Sense::click());
-            if response.hovered() {
-                ctx.set_cursor_icon(zone.cursor);
-            }
-            if response.clicked() || response.drag_started() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(zone.direction));
-            }
-        });
-}
-
-fn window_resize_zones(rect: egui::Rect, border: f32) -> [WindowResizeZone; 8] {
-    [
-        WindowResizeZone {
-            id: "window_resize_nw",
-            rect: egui::Rect::from_min_size(rect.left_top(), egui::vec2(border, border)),
-            direction: egui::viewport::ResizeDirection::NorthWest,
-            cursor: egui::CursorIcon::ResizeNwSe,
-        },
-        WindowResizeZone {
-            id: "window_resize_ne",
-            rect: egui::Rect::from_min_size(
-                egui::pos2(rect.right() - border, rect.top()),
-                egui::vec2(border, border),
-            ),
-            direction: egui::viewport::ResizeDirection::NorthEast,
-            cursor: egui::CursorIcon::ResizeNeSw,
-        },
-        WindowResizeZone {
-            id: "window_resize_sw",
-            rect: egui::Rect::from_min_size(
-                egui::pos2(rect.left(), rect.bottom() - border),
-                egui::vec2(border, border),
-            ),
-            direction: egui::viewport::ResizeDirection::SouthWest,
-            cursor: egui::CursorIcon::ResizeNeSw,
-        },
-        WindowResizeZone {
-            id: "window_resize_se",
-            rect: egui::Rect::from_min_size(
-                egui::pos2(rect.right() - border, rect.bottom() - border),
-                egui::vec2(border, border),
-            ),
-            direction: egui::viewport::ResizeDirection::SouthEast,
-            cursor: egui::CursorIcon::ResizeNwSe,
-        },
-        WindowResizeZone {
-            id: "window_resize_n",
-            rect: egui::Rect::from_min_max(
-                egui::pos2(rect.left() + border, rect.top()),
-                egui::pos2(rect.right() - border, rect.top() + border),
-            ),
-            direction: egui::viewport::ResizeDirection::North,
-            cursor: egui::CursorIcon::ResizeVertical,
-        },
-        WindowResizeZone {
-            id: "window_resize_s",
-            rect: egui::Rect::from_min_max(
-                egui::pos2(rect.left() + border, rect.bottom() - border),
-                egui::pos2(rect.right() - border, rect.bottom()),
-            ),
-            direction: egui::viewport::ResizeDirection::South,
-            cursor: egui::CursorIcon::ResizeVertical,
-        },
-        WindowResizeZone {
-            id: "window_resize_w",
-            rect: egui::Rect::from_min_max(
-                egui::pos2(rect.left(), rect.top() + border),
-                egui::pos2(rect.left() + border, rect.bottom() - border),
-            ),
-            direction: egui::viewport::ResizeDirection::West,
-            cursor: egui::CursorIcon::ResizeHorizontal,
-        },
-        WindowResizeZone {
-            id: "window_resize_e",
-            rect: egui::Rect::from_min_max(
-                egui::pos2(rect.right() - border, rect.top() + border),
-                egui::pos2(rect.right(), rect.bottom() - border),
-            ),
-            direction: egui::viewport::ResizeDirection::East,
-            cursor: egui::CursorIcon::ResizeHorizontal,
-        },
-    ]
-}
-
-fn render_window_resize_handles(ctx: &egui::Context) {
-    if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
-        return;
-    }
-
-    let rect = ctx.screen_rect();
-    let zones = window_resize_zones(rect, WINDOW_RESIZE_BORDER);
-    for zone in zones {
-        render_window_resize_zone(ctx, zone);
-    }
 }
 
 fn active_theme(ui: &egui::Ui) -> UiTheme {
@@ -1241,7 +1126,14 @@ impl eframe::App for KeyBindApp {
         [21.0 / 255.0, 21.0 / 255.0, 21.0 / 255.0, 1.0]
     }
 
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        crate::window_chrome::update_metrics(
+            ctx,
+            WINDOW_RESIZE_BORDER,
+            TITLE_BAR_HEIGHT,
+            TITLE_BAR_BTN_WIDTH * 3.0,
+        );
+        crate::window_chrome::install(frame);
         if let Some(state_lock) = UPDATE_STATE.get()
             && let Ok(mut update) = state_lock.lock()
             && update.has_update
@@ -2420,7 +2312,6 @@ impl eframe::App for KeyBindApp {
                 });
             });
 
-        render_window_resize_handles(ctx);
     }
 }
 

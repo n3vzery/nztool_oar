@@ -5,6 +5,7 @@ pub mod hooks;
 pub mod state;
 pub mod ui;
 pub mod update;
+pub mod window_chrome;
 pub mod utils;
 pub mod worker;
 

@@ -2,6 +2,14 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.4.7
+
+### Fix
+
+- Window resize now uses native Windows hit-testing (`WM_NCHITTEST`) instead of egui `BeginResize` on mouse release
+
+---
+
 ## v3.4.6
 
 ### Fix
