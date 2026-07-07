@@ -2,7 +2,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.3.0**
+Current version: **3.3.1**
 
 ![nztool oar interface](https://github.com/user-attachments/assets/fbde078c-fb62-42d6-a6e0-8730048f8f02)
 
@@ -138,14 +138,6 @@ Settings: *Movement*: Bhop Tap Interval, No Fall Damage Delay.
 
 ## Extra features
 
-### Options
-
-On **Main** → **Options** card:
-
-| Option | Description |
-|--------|-------------|
-| **Allow Duplicate Binds** | Off by default. When enabled, multiple macros can share the same key and all bound macros fire on press |
-
 ### Presets
 
 On **Main** → **Options** card:
@@ -168,6 +160,12 @@ Preset files: `%APPDATA%\nzconfig\presets\*.json`
 | **CHECK UPDATES** | Checks GitHub for a new release |
 | **Only OAR Window** | Macros only run when OAR is focused |
 | **System Timing** | Polling Interval and Focus Cache TTL (advanced) |
+
+**Advanced** tab → **Monitor & Window**:
+
+| Option | Description |
+|--------|-------------|
+| **Allow Duplicate Binds** | Off by default. When enabled, multiple macros can share the same key and all bound macros fire on press |
 
 ### Auto-update
 
