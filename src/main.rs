@@ -45,7 +45,7 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([680.0, 560.0])
             .with_min_inner_size([680.0, 560.0])
             .with_resizable(true)
-            .with_maximize_button(true)
+            .with_decorations(false)
             .with_transparent(false)
             .with_icon(load_icon()),
         ..Default::default()

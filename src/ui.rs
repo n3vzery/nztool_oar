@@ -68,6 +68,8 @@ const FEATURE_GROUPS: &[(&str, &[FeatureId])] = &[
 ];
 
 const SIDEBAR_WIDTH: f32 = 70.0;
+const TITLE_BAR_HEIGHT: f32 = 32.0;
+const TITLE_BAR_BTN_WIDTH: f32 = 46.0;
 const CARD_RADIUS: f32 = 6.0;
 const CARD_PADDING: f32 = 12.0;
 const ROW_HEIGHT: f32 = 27.0;
@@ -382,6 +384,108 @@ fn themed_alpha(color: egui::Color32, alpha: u8) -> egui::Color32 {
 
 fn set_active_theme(ctx: &egui::Context, theme: UiTheme) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(UI_THEME_ID_SOURCE), theme));
+}
+
+fn title_bar_button(
+    ui: &mut egui::Ui,
+    theme: UiTheme,
+    label: &str,
+    hover_fill: egui::Color32,
+    hover_text: egui::Color32,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(TITLE_BAR_BTN_WIDTH, TITLE_BAR_HEIGHT),
+        egui::Sense::click(),
+    );
+
+    if ui.is_rect_visible(rect) {
+        let hover_t = ui
+            .ctx()
+            .animate_bool_with_time(response.id, response.hovered(), 0.1);
+        if hover_t > 0.0 {
+            ui.painter()
+                .rect_filled(rect, 0.0, themed_alpha(hover_fill, (220.0 * hover_t) as u8));
+        }
+        let text_color = if response.hovered() {
+            hover_text
+        } else {
+            theme.muted
+        };
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(15.0),
+            text_color,
+        );
+    }
+
+    response
+}
+
+fn render_custom_title_bar(ctx: &egui::Context, theme: UiTheme) {
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let title = format!("nztool oar  v{}", env!("CARGO_PKG_VERSION"));
+    let close_hover = egui::Color32::from_rgb(232, 17, 35);
+
+    egui::TopBottomPanel::top("custom_title_bar")
+        .exact_height(TITLE_BAR_HEIGHT)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(egui::Frame::none().fill(theme.sidebar))
+        .show(ctx, |ui| {
+            let bar_rect = ui.max_rect();
+            ui.painter().hline(
+                bar_rect.x_range(),
+                bar_rect.bottom(),
+                egui::Stroke::new(1.0, theme.border),
+            );
+
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+
+                let buttons_width = TITLE_BAR_BTN_WIDTH * 3.0;
+                let drag_width = (ui.available_width() - buttons_width).max(0.0);
+                let (drag_rect, drag_response) = ui.allocate_exact_size(
+                    egui::vec2(drag_width, TITLE_BAR_HEIGHT),
+                    egui::Sense::click_and_drag(),
+                );
+
+                if drag_response.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag_response.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+
+                ui.painter().text(
+                    drag_rect.left_center() + egui::vec2(14.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    title,
+                    egui::FontId::proportional(12.5),
+                    theme.text,
+                );
+
+                if title_bar_button(ui, theme, "\u{2014}", theme.control_hover, theme.text)
+                    .clicked()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                }
+
+                let maximize_label = if maximized { "\u{29C9}" } else { "\u{25A1}" };
+                if title_bar_button(ui, theme, maximize_label, theme.control_hover, theme.text)
+                    .clicked()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+
+                if title_bar_button(ui, theme, "\u{00D7}", close_hover, egui::Color32::WHITE)
+                    .clicked()
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
 }
 
 fn active_theme(ui: &egui::Ui) -> UiTheme {
@@ -959,6 +1063,16 @@ pub fn egui_to_rdev_key(key: egui::Key) -> Option<Key> {
 
 impl eframe::App for KeyBindApp {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if let Some(s) = safe_lock(&self.state) {
+            let theme = UiTheme::from_config(s.theme);
+            let c = theme.background;
+            return [
+                c.r() as f32 / 255.0,
+                c.g() as f32 / 255.0,
+                c.b() as f32 / 255.0,
+                1.0,
+            ];
+        }
         [21.0 / 255.0, 21.0 / 255.0, 21.0 / 255.0, 1.0]
     }
 
@@ -1108,6 +1222,7 @@ impl eframe::App for KeyBindApp {
         let theme = UiTheme::from_config(s.theme);
         set_active_theme(ctx, theme);
         apply_dark_theme(ctx, theme);
+        render_custom_title_bar(ctx, theme);
 
         // Sidebar: 70px icon-only nav
         let sidebar_bg = theme.sidebar;

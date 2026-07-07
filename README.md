@@ -2,7 +2,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.4.1**
+Current version: **3.4.2**
 
 ![nztool oar interface](https://github.com/user-attachments/assets/fbde078c-fb62-42d6-a6e0-8730048f8f02)
 
