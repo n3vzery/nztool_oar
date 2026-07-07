@@ -2,7 +2,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.4.0**
+Current version: **3.4.1**
 
 ![nztool oar interface](https://github.com/user-attachments/assets/fbde078c-fb62-42d6-a6e0-8730048f8f02)
 
@@ -149,7 +149,7 @@ Preset files: `%APPDATA%\nzconfig\presets\*.json`
 
 ### Themes
 
-**Advanced** → **Theme** card: Default, Lime, Gruvbox, Amber, Ice, Tsar (imperial gold and burgundy), Nord, Sakura, Forest, Midnight, Rose, Sunset, Ocean, or Custom (your own colors).
+**Advanced** → **Theme** card: 23 presets including Default, Lime, Gruvbox, Amber, Ice, Tsar, Nord, Sakura, Forest, Midnight, Rose, Sunset, Ocean, Dracula, Monokai, Catppuccin, Tokyo Night, One Dark, Solarized, GitHub Dark, Synthwave, Material, Everforest, or Custom (your own colors).
 
 ### Misc (Main tab)
 

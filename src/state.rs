@@ -418,11 +418,21 @@ pub enum ThemePreset {
     Rose,
     Sunset,
     Ocean,
+    Dracula,
+    Monokai,
+    Catppuccin,
+    TokyoNight,
+    OneDark,
+    Solarized,
+    GitHubDark,
+    Synthwave,
+    Material,
+    Everforest,
     Custom,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 14] = [
+    pub const ALL: [ThemePreset; 24] = [
         ThemePreset::Default,
         ThemePreset::Lime,
         ThemePreset::Gruvbox,
@@ -436,6 +446,16 @@ impl ThemePreset {
         ThemePreset::Rose,
         ThemePreset::Sunset,
         ThemePreset::Ocean,
+        ThemePreset::Dracula,
+        ThemePreset::Monokai,
+        ThemePreset::Catppuccin,
+        ThemePreset::TokyoNight,
+        ThemePreset::OneDark,
+        ThemePreset::Solarized,
+        ThemePreset::GitHubDark,
+        ThemePreset::Synthwave,
+        ThemePreset::Material,
+        ThemePreset::Everforest,
         ThemePreset::Custom,
     ];
 }
@@ -456,6 +476,16 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::Rose => write!(f, "Rose"),
             ThemePreset::Sunset => write!(f, "Sunset"),
             ThemePreset::Ocean => write!(f, "Ocean"),
+            ThemePreset::Dracula => write!(f, "Dracula"),
+            ThemePreset::Monokai => write!(f, "Monokai"),
+            ThemePreset::Catppuccin => write!(f, "Catppuccin"),
+            ThemePreset::TokyoNight => write!(f, "Tokyo Night"),
+            ThemePreset::OneDark => write!(f, "One Dark"),
+            ThemePreset::Solarized => write!(f, "Solarized"),
+            ThemePreset::GitHubDark => write!(f, "GitHub Dark"),
+            ThemePreset::Synthwave => write!(f, "Synthwave"),
+            ThemePreset::Material => write!(f, "Material"),
+            ThemePreset::Everforest => write!(f, "Everforest"),
             ThemePreset::Custom => write!(f, "Custom"),
         }
     }
