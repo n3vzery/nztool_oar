@@ -402,6 +402,76 @@ impl std::fmt::Display for AutoClickerMode {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+pub enum ThemePreset {
+    #[default]
+    Default,
+    Lime,
+    Gruvbox,
+    Amber,
+    Ice,
+    Custom,
+}
+
+impl ThemePreset {
+    pub const ALL: [ThemePreset; 6] = [
+        ThemePreset::Default,
+        ThemePreset::Lime,
+        ThemePreset::Gruvbox,
+        ThemePreset::Amber,
+        ThemePreset::Ice,
+        ThemePreset::Custom,
+    ];
+}
+
+impl std::fmt::Display for ThemePreset {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ThemePreset::Default => write!(f, "Default"),
+            ThemePreset::Lime => write!(f, "Lime"),
+            ThemePreset::Gruvbox => write!(f, "Gruvbox"),
+            ThemePreset::Amber => write!(f, "Amber"),
+            ThemePreset::Ice => write!(f, "Ice"),
+            ThemePreset::Custom => write!(f, "Custom"),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct ThemeConfig {
+    #[serde(default)]
+    pub preset: ThemePreset,
+    #[serde(default = "default_theme_background")]
+    pub custom_background: [u8; 3],
+    #[serde(default = "default_theme_panel")]
+    pub custom_panel: [u8; 3],
+    #[serde(default = "default_theme_card")]
+    pub custom_card: [u8; 3],
+    #[serde(default = "default_theme_border")]
+    pub custom_border: [u8; 3],
+    #[serde(default = "default_theme_accent")]
+    pub custom_accent: [u8; 3],
+    #[serde(default = "default_theme_text")]
+    pub custom_text: [u8; 3],
+    #[serde(default = "default_theme_muted")]
+    pub custom_muted: [u8; 3],
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            preset: ThemePreset::Default,
+            custom_background: default_theme_background(),
+            custom_panel: default_theme_panel(),
+            custom_card: default_theme_card(),
+            custom_border: default_theme_border(),
+            custom_accent: default_theme_accent(),
+            custom_text: default_theme_text(),
+            custom_muted: default_theme_muted(),
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SerializableConfig {
     pub monitor_id: String,
@@ -434,6 +504,30 @@ pub struct SerializableConfig {
     pub trust_mode: bool,
     #[serde(default)]
     pub advanced_options: AdvancedOptions,
+    #[serde(default)]
+    pub theme: ThemeConfig,
+}
+
+fn default_theme_background() -> [u8; 3] {
+    [0x0d, 0x0d, 0x0d]
+}
+fn default_theme_panel() -> [u8; 3] {
+    [0x18, 0x18, 0x18]
+}
+fn default_theme_card() -> [u8; 3] {
+    [0x16, 0x16, 0x16]
+}
+fn default_theme_border() -> [u8; 3] {
+    [0x2a, 0x2a, 0x2a]
+}
+fn default_theme_accent() -> [u8; 3] {
+    [0xf0, 0xf0, 0xf0]
+}
+fn default_theme_text() -> [u8; 3] {
+    [0xf0, 0xf0, 0xf0]
+}
+fn default_theme_muted() -> [u8; 3] {
+    [0xa9, 0xa9, 0xa9]
 }
 
 fn default_trust_mode() -> bool {
@@ -564,6 +658,7 @@ pub struct AppState {
     pub double_click_button: DoubleClickButton,
     pub trust_mode: bool,
     pub advanced_options: AdvancedOptions,
+    pub theme: ThemeConfig,
 }
 
 pub fn get_config_path() -> std::path::PathBuf {
@@ -647,6 +742,7 @@ impl AppState {
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
             advanced_options: self.advanced_options,
+            theme: self.theme,
         };
 
         let json = serde_json::to_string_pretty(&config)?;
@@ -689,6 +785,7 @@ impl AppState {
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
         self.advanced_options = config.advanced_options;
+        self.theme = config.theme;
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
@@ -703,7 +800,8 @@ impl AppState {
         if let Ok(entries) = std::fs::read_dir(&presets_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                if path.is_file() && path.extension().is_some_and(|ext| ext == "json")
+                if path.is_file()
+                    && path.extension().is_some_and(|ext| ext == "json")
                     && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
                     && let Some(clean_name) = sanitize_preset_name(stem)
                 {
@@ -755,6 +853,7 @@ impl AppState {
             double_click_button: self.double_click_button,
             trust_mode: self.trust_mode,
             advanced_options: self.advanced_options,
+            theme: self.theme,
         };
 
         let json = serde_json::to_string_pretty(&config)?;
@@ -794,6 +893,7 @@ impl AppState {
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
         self.advanced_options = config.advanced_options;
+        self.theme = config.theme;
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
@@ -958,6 +1058,7 @@ impl AppState {
             double_click_button: DoubleClickButton::Left,
             trust_mode: true,
             advanced_options: AdvancedOptions::default(),
+            theme: ThemeConfig::default(),
         };
         state.reset_to_defaults();
         if let Err(e) = state.load_config() {
@@ -1042,6 +1143,7 @@ impl AppState {
         self.double_click_button = DoubleClickButton::Left;
         self.trust_mode = true;
         self.advanced_options = AdvancedOptions::default();
+        self.theme = ThemeConfig::default();
         GLOBAL_STATE.trust_mode.store(true, Ordering::SeqCst);
         self.update_screen_position();
         self.refresh_presets();

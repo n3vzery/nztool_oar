@@ -1,5 +1,8 @@
 use crate::features::{BindKey, ConfigKey, DoubleClickButton, FeatureId};
-use crate::state::{AppState, AutoClickerMode, ClickMethod, GLOBAL_STATE, InputState, safe_lock};
+use crate::state::{
+    AppState, AutoClickerMode, ClickMethod, GLOBAL_STATE, InputState, ThemeConfig, ThemePreset,
+    safe_lock,
+};
 use crate::update::{UPDATE_STATE, start_update};
 use crate::worker::{AUTO_CLICKER_MAX_DELAY_MS, AUTO_CLICKER_MIN_DELAY_MS};
 use eframe::egui;
@@ -74,8 +77,159 @@ const KEYBIND_WIDTH: f32 = 64.0;
 const TOGGLE_WIDTH: f32 = 36.0;
 const LABEL_WIDTH: f32 = 128.0;
 const CONTROL_GAP: f32 = 6.0;
+const UI_THEME_ID_SOURCE: &str = "nztool_ui_theme";
+
+#[derive(Clone, Copy)]
+struct UiTheme {
+    background: egui::Color32,
+    sidebar: egui::Color32,
+    card: egui::Color32,
+    control: egui::Color32,
+    control_hover: egui::Color32,
+    border: egui::Color32,
+    border_hover: egui::Color32,
+    accent: egui::Color32,
+    accent_text: egui::Color32,
+    text: egui::Color32,
+    muted: egui::Color32,
+    subtle: egui::Color32,
+    warning: egui::Color32,
+}
+
+impl Default for UiTheme {
+    fn default() -> Self {
+        Self::from_config(ThemeConfig::default())
+    }
+}
+
+impl UiTheme {
+    fn from_config(config: ThemeConfig) -> Self {
+        match config.preset {
+            ThemePreset::Default => Self::from_tokens(
+                [0x0d, 0x0d, 0x0d],
+                [0x18, 0x18, 0x18],
+                [0x16, 0x16, 0x16],
+                [0x2a, 0x2a, 0x2a],
+                [0xf0, 0xf0, 0xf0],
+                [0xf0, 0xf0, 0xf0],
+                [0xa9, 0xa9, 0xa9],
+            ),
+            ThemePreset::Lime => Self::from_tokens(
+                [0x14, 0x14, 0x14],
+                [0x1a, 0x1a, 0x1a],
+                [0x19, 0x19, 0x19],
+                [0x30, 0x30, 0x30],
+                [0xd9, 0xff, 0x3a],
+                [0xec, 0xec, 0xec],
+                [0x8b, 0x8b, 0x8b],
+            ),
+            ThemePreset::Gruvbox => Self::from_tokens(
+                [0x1d, 0x20, 0x21],
+                [0x28, 0x28, 0x28],
+                [0x32, 0x30, 0x2f],
+                [0x50, 0x49, 0x45],
+                [0xfa, 0xbd, 0x2f],
+                [0xeb, 0xdb, 0xb2],
+                [0xa8, 0x99, 0x84],
+            ),
+            ThemePreset::Amber => Self::from_tokens(
+                [0x11, 0x10, 0x0d],
+                [0x1a, 0x17, 0x11],
+                [0x21, 0x1d, 0x14],
+                [0x3a, 0x33, 0x22],
+                [0xff, 0xb0, 0x00],
+                [0xf1, 0xe5, 0xc8],
+                [0x9b, 0x8d, 0x72],
+            ),
+            ThemePreset::Ice => Self::from_tokens(
+                [0x0c, 0x11, 0x16],
+                [0x11, 0x18, 0x20],
+                [0x15, 0x1f, 0x29],
+                [0x26, 0x36, 0x46],
+                [0x7d, 0xd3, 0xfc],
+                [0xe6, 0xf4, 0xff],
+                [0x8e, 0xa4, 0xb7],
+            ),
+            ThemePreset::Custom => Self::from_tokens(
+                config.custom_background,
+                config.custom_panel,
+                config.custom_card,
+                config.custom_border,
+                config.custom_accent,
+                config.custom_text,
+                config.custom_muted,
+            ),
+        }
+    }
+
+    fn from_tokens(
+        background: [u8; 3],
+        panel: [u8; 3],
+        card: [u8; 3],
+        border: [u8; 3],
+        accent: [u8; 3],
+        text: [u8; 3],
+        muted: [u8; 3],
+    ) -> Self {
+        let background = color_from_rgb(background);
+        let panel = color_from_rgb(panel);
+        let card = color_from_rgb(card);
+        let border = color_from_rgb(border);
+        let accent = color_from_rgb(accent);
+        let text = color_from_rgb(text);
+        let muted = color_from_rgb(muted);
+        let accent_text = if color_luma(accent) > 0.55 {
+            egui::Color32::from_rgb(0x0d, 0x0d, 0x0d)
+        } else {
+            egui::Color32::from_rgb(0xf5, 0xf5, 0xf5)
+        };
+
+        Self {
+            background,
+            sidebar: panel,
+            card,
+            control: mix_color(card, accent, 0.08),
+            control_hover: mix_color(card, accent, 0.16),
+            border,
+            border_hover: mix_color(border, accent, 0.45),
+            accent,
+            accent_text,
+            text,
+            muted,
+            subtle: mix_color(muted, background, 0.35),
+            warning: egui::Color32::from_rgb(255, 180, 80),
+        }
+    }
+}
+
+fn color_from_rgb(rgb: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+}
+
+fn color_luma(color: egui::Color32) -> f32 {
+    (0.2126 * color.r() as f32 + 0.7152 * color.g() as f32 + 0.0722 * color.b() as f32) / 255.0
+}
+
+fn mix_color(from: egui::Color32, to: egui::Color32, t: f32) -> egui::Color32 {
+    lerp_color(from, to, t.clamp(0.0, 1.0))
+}
+
+fn themed_alpha(color: egui::Color32, alpha: u8) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
+}
+
+fn set_active_theme(ctx: &egui::Context, theme: UiTheme) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(UI_THEME_ID_SOURCE), theme));
+}
+
+fn active_theme(ui: &egui::Ui) -> UiTheme {
+    ui.ctx()
+        .data(|d| d.get_temp(egui::Id::new(UI_THEME_ID_SOURCE)))
+        .unwrap_or_default()
+}
 
 pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let theme = active_theme(ui);
     let desired_size = egui::vec2(TOGGLE_WIDTH, 22.0);
     let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
     if response.clicked() {
@@ -86,8 +240,8 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     if ui.is_rect_visible(rect) {
         let how_on = ui.ctx().animate_bool_with_time(response.id, *on, 0.15);
 
-        let off_bg = egui::Color32::from_rgb(0x2a, 0x2a, 0x2a); // OFF #2A2A2A
-        let on_bg = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0); // ON #F0F0F0
+        let off_bg = theme.control;
+        let on_bg = theme.accent;
 
         let r = (off_bg.r() as f32 * (1.0 - how_on) + on_bg.r() as f32 * how_on) as u8;
         let g = (off_bg.g() as f32 * (1.0 - how_on) + on_bg.g() as f32 * how_on) as u8;
@@ -96,14 +250,14 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
         let radius = 0.5 * rect.height();
 
-        // Subtle white glow on ON state only
+        // Subtle accent glow on ON state only
         if how_on > 0.05 {
             let glow_alpha = (how_on * 20.0) as u8;
             let glow_rect = rect.expand(3.0);
             ui.painter().rect(
                 glow_rect,
                 radius + 3.0,
-                egui::Color32::from_rgba_unmultiplied(240, 240, 240, glow_alpha),
+                themed_alpha(theme.accent, glow_alpha),
                 egui::Stroke::NONE,
             );
         }
@@ -116,9 +270,8 @@ pub fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         let circle_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
         let center = egui::pos2(circle_x, rect.center().y);
 
-        // OFF knob: #888888, ON knob: #161616
-        let off_knob = egui::Color32::from_rgb(0x88, 0x88, 0x88);
-        let on_knob = egui::Color32::from_rgb(0x16, 0x16, 0x16);
+        let off_knob = theme.muted;
+        let on_knob = theme.accent_text;
         let kr = (off_knob.r() as f32 * (1.0 - how_on) + on_knob.r() as f32 * how_on) as u8;
         let kg = (off_knob.g() as f32 * (1.0 - how_on) + on_knob.g() as f32 * how_on) as u8;
         let kb = (off_knob.b() as f32 * (1.0 - how_on) + on_knob.b() as f32 * how_on) as u8;
@@ -140,17 +293,16 @@ pub fn section_card<R>(
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    let theme = active_theme(ui);
     let card_id = ui.make_persistent_id(title);
     let rect: Option<egui::Rect> = ui.data(|d| d.get_temp(card_id));
     let hovered = rect.is_some_and(|r| ui.rect_contains_pointer(r));
     let hovered_t = ui.ctx().animate_bool_with_time(card_id, hovered, 0.12);
 
-    let normal_stroke = egui::Color32::from_rgb(0x2a, 0x2a, 0x2a); // #2A2A2A
-    let hover_stroke = egui::Color32::from_rgb(0x44, 0x44, 0x44); // Slightly brighter gray #444444
-    let stroke_color = lerp_color(normal_stroke, hover_stroke, hovered_t);
+    let stroke_color = lerp_color(theme.border, theme.border_hover, hovered_t);
 
     let frame = egui::Frame::none()
-        .fill(egui::Color32::from_rgb(0x16, 0x16, 0x16)) // #161616 card bg
+        .fill(theme.card)
         .stroke(egui::Stroke::new(1.0, stroke_color))
         .rounding(CARD_RADIUS)
         .inner_margin(egui::Margin {
@@ -169,14 +321,13 @@ pub fn section_card<R>(
                     egui::RichText::new(title.to_uppercase())
                         .family(egui::FontFamily::Proportional)
                         .size(13.0)
-                        .color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)) // #F0F0F0
+                        .color(theme.text)
                         .strong(), // SemiBold weight via strong()
                 );
-                // Accent line (70px x 2px) in gray
+                // Accent line (70px x 2px)
                 let (line_rect, _) =
                     ui.allocate_exact_size(egui::vec2(70.0, 2.0), egui::Sense::hover());
-                ui.painter()
-                    .rect_filled(line_rect, 0.0, egui::Color32::from_rgb(0x88, 0x88, 0x88)); // #888888
+                ui.painter().rect_filled(line_rect, 0.0, theme.accent);
             });
         });
 
@@ -194,6 +345,7 @@ pub fn section_card<R>(
 
 /// Renders a keybind input button
 pub fn keybind_field(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let theme = active_theme(ui);
     let desired_size = egui::vec2(KEYBIND_WIDTH, 26.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
 
@@ -202,20 +354,16 @@ pub fn keybind_field(ui: &mut egui::Ui, text: &str) -> egui::Response {
             .ctx()
             .animate_bool_with_time(response.id, response.hovered(), 0.12);
 
-        let bg = egui::Color32::from_rgb(32, 32, 32); // #202020
-        let stroke_color = lerp_color(
-            egui::Color32::from_rgb(0x33, 0x33, 0x33), // #333333 normal
-            egui::Color32::from_rgb(0xf0, 0xf0, 0xf0), // #F0F0F0 hover
-            hover_t,
-        );
+        let bg = theme.control;
+        let stroke_color = lerp_color(theme.border, theme.accent, hover_t);
         ui.painter()
             .rect(rect, 6.0, bg, egui::Stroke::new(1.0, stroke_color));
 
         let display_text = if text.is_empty() { "bind" } else { text };
         let text_color = if text.is_empty() {
-            egui::Color32::from_rgb(120, 120, 120)
+            theme.muted
         } else {
-            egui::Color32::WHITE
+            theme.text
         };
 
         // Center text perfectly horizontally and vertically using Align2::CENTER_CENTER
@@ -232,6 +380,7 @@ pub fn keybind_field(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 /// Renders the square reset button
 pub fn reset_button(ui: &mut egui::Ui) -> egui::Response {
+    let theme = active_theme(ui);
     let desired_size = egui::vec2(24.0, 24.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
 
@@ -240,12 +389,8 @@ pub fn reset_button(ui: &mut egui::Ui) -> egui::Response {
             .ctx()
             .animate_bool_with_time(response.id, response.hovered(), 0.12);
 
-        let bg = egui::Color32::from_rgb(34, 34, 34); // #222222
-        let stroke_color = lerp_color(
-            egui::Color32::TRANSPARENT,                // no border normally
-            egui::Color32::from_rgb(0xf0, 0xf0, 0xf0), // #F0F0F0 hover
-            hover_t,
-        );
+        let bg = theme.control;
+        let stroke_color = lerp_color(egui::Color32::TRANSPARENT, theme.accent, hover_t);
         ui.painter()
             .rect(rect, 4.0, bg, egui::Stroke::new(1.0, stroke_color));
 
@@ -254,7 +399,7 @@ pub fn reset_button(ui: &mut egui::Ui) -> egui::Response {
             egui::Align2::CENTER_CENTER,
             "↻",
             egui::FontId::proportional(14.0),
-            egui::Color32::from_rgb(120, 120, 120),
+            theme.muted,
         );
     }
     response
@@ -265,6 +410,7 @@ pub fn settings_row<R>(
     label: &str,
     add_widget: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
+    let theme = active_theme(ui);
     let desired_size = egui::vec2(ui.available_width(), ROW_HEIGHT);
     let (rect, _response) = ui.allocate_exact_size(desired_size, egui::Sense::hover());
 
@@ -277,11 +423,7 @@ pub fn settings_row<R>(
             |left_ui| {
                 left_ui.add_sized(
                     egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
-                    egui::Label::new(
-                        egui::RichText::new(label)
-                            .color(egui::Color32::from_rgb(169, 169, 169))
-                            .size(12.0),
-                    ),
+                    egui::Label::new(egui::RichText::new(label).color(theme.muted).size(12.0)),
                 );
             },
         );
@@ -299,14 +441,62 @@ pub fn settings_row<R>(
 }
 
 pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    let btn = egui::Button::new(
-        egui::RichText::new(text)
-            .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d)) // dark text
-            .strong(),
-    )
-    .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)) // white/light gray fill
-    .rounding(6.0);
+    let theme = active_theme(ui);
+    let btn = egui::Button::new(egui::RichText::new(text).color(theme.accent_text).strong())
+        .fill(theme.accent)
+        .rounding(6.0);
     ui.add(btn)
+}
+
+fn theme_color_row(ui: &mut egui::Ui, label: &str, color: &mut [u8; 3]) -> bool {
+    settings_row(ui, label, |ui| ui.color_edit_button_srgb(color)).changed()
+}
+
+fn render_theme_card(ui: &mut egui::Ui, s: &mut AppState) {
+    section_card(ui, "Theme", |ui| {
+        let previous_preset = s.theme.preset;
+        settings_row(ui, "Preset:", |ui| {
+            egui::ComboBox::from_id_salt("theme_preset_select")
+                .selected_text(s.theme.preset.to_string())
+                .show_ui(ui, |ui| {
+                    for preset in ThemePreset::ALL {
+                        ui.selectable_value(&mut s.theme.preset, preset, preset.to_string());
+                    }
+                });
+        });
+
+        if s.theme.preset != previous_preset {
+            s.save_config_logged();
+            ui.ctx().request_repaint();
+        }
+
+        if s.theme.preset == ThemePreset::Custom {
+            let mut changed = false;
+            changed |= theme_color_row(ui, "Background:", &mut s.theme.custom_background);
+            changed |= theme_color_row(ui, "Panel:", &mut s.theme.custom_panel);
+            changed |= theme_color_row(ui, "Card:", &mut s.theme.custom_card);
+            changed |= theme_color_row(ui, "Border:", &mut s.theme.custom_border);
+            changed |= theme_color_row(ui, "Accent:", &mut s.theme.custom_accent);
+            changed |= theme_color_row(ui, "Text:", &mut s.theme.custom_text);
+            changed |= theme_color_row(ui, "Muted:", &mut s.theme.custom_muted);
+
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("Reset Custom").clicked() {
+                    s.theme = ThemeConfig {
+                        preset: ThemePreset::Custom,
+                        ..ThemeConfig::default()
+                    };
+                    changed = true;
+                }
+            });
+
+            if changed {
+                s.save_config_logged();
+                ui.ctx().request_repaint();
+            }
+        }
+    });
 }
 
 pub struct RowAction {
@@ -316,6 +506,7 @@ pub struct RowAction {
 
 /// Renders a full feature row enforcing exact 4-column alignment
 pub fn feature_row(ui: &mut egui::Ui, label: &str, bind_text: &str, is_on: &mut bool) -> RowAction {
+    let theme = active_theme(ui);
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         egui::Sense::hover(),
@@ -336,11 +527,7 @@ pub fn feature_row(ui: &mut egui::Ui, label: &str, bind_text: &str, is_on: &mut 
             |left_ui| {
                 left_ui.add_sized(
                     egui::vec2(LABEL_WIDTH, ROW_HEIGHT),
-                    egui::Label::new(
-                        egui::RichText::new(label)
-                            .color(egui::Color32::from_rgb(169, 169, 169)) // #A9A9A9
-                            .size(12.0),
-                    ),
+                    egui::Label::new(egui::RichText::new(label).color(theme.muted).size(12.0)),
                 );
             },
         );
@@ -460,7 +647,6 @@ pub struct KeyBindApp {
     pub prev_mouse5: bool,
     pub active_tab: usize,
     pub bind_conflict_message: Option<String>,
-    pub visuals_initialized: bool,
 }
 
 impl KeyBindApp {
@@ -476,15 +662,14 @@ impl KeyBindApp {
             prev_mouse5: false,
             active_tab: 0,
             bind_conflict_message: None,
-            visuals_initialized: false,
         }
     }
 }
 
-fn apply_dark_theme(ctx: &egui::Context) {
+fn apply_dark_theme(ctx: &egui::Context, theme: UiTheme) {
     let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
-    visuals.panel_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
+    visuals.window_fill = theme.background;
+    visuals.panel_fill = theme.background;
 
     let r6 = egui::Rounding::same(6.0);
     visuals.widgets.noninteractive.rounding = r6;
@@ -493,18 +678,17 @@ fn apply_dark_theme(ctx: &egui::Context) {
     visuals.widgets.active.rounding = r6;
     visuals.widgets.open.rounding = r6;
 
-    visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(0x0d, 0x0d, 0x0d);
-    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(0x23, 0x23, 0x23);
-    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(0x2d, 0x2d, 0x2d);
-    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(0xf0, 0xf0, 0xf0);
+    visuals.widgets.noninteractive.bg_fill = theme.background;
+    visuals.widgets.inactive.bg_fill = theme.control;
+    visuals.widgets.hovered.bg_fill = theme.control_hover;
+    visuals.widgets.active.bg_fill = theme.accent;
 
-    visuals.widgets.inactive.bg_stroke =
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(0x33, 0x33, 0x33));
-    visuals.widgets.hovered.bg_stroke =
-        egui::Stroke::new(1.0, egui::Color32::from_rgb(0x88, 0x88, 0x88));
-    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::BLACK);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, theme.border);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, theme.border_hover);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, theme.accent_text);
 
-    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(240, 240, 240, 80);
+    visuals.selection.bg_fill = themed_alpha(theme.accent, 80);
+    visuals.selection.stroke = egui::Stroke::new(1.0, theme.accent);
 
     ctx.set_visuals(visuals);
 }
@@ -747,10 +931,8 @@ impl eframe::App for KeyBindApp {
             if let Some(bk) = new_bind {
                 let feature_id = s.features[idx].id;
                 if let Some(conflict) = s.find_bind_owner(bk, feature_id) {
-                    self.bind_conflict_message = Some(format!(
-                        "Bind {:?} is already used by {:?}",
-                        bk, conflict
-                    ));
+                    self.bind_conflict_message =
+                        Some(format!("Bind {:?} is already used by {:?}", bk, conflict));
                     s.features[idx].selecting = false;
                 } else {
                     self.bind_conflict_message = None;
@@ -761,14 +943,13 @@ impl eframe::App for KeyBindApp {
             }
         }
 
-        if !self.visuals_initialized {
-            apply_dark_theme(ctx);
-            self.visuals_initialized = true;
-        }
+        let theme = UiTheme::from_config(s.theme);
+        set_active_theme(ctx, theme);
+        apply_dark_theme(ctx, theme);
 
         // Sidebar: 70px icon-only nav
-        let sidebar_bg = egui::Color32::from_rgb(24, 24, 24); // #181818
-        let sidebar_border = egui::Color32::from_rgb(45, 45, 45); // #2D2D2D
+        let sidebar_bg = theme.sidebar;
+        let sidebar_border = theme.border;
 
         egui::SidePanel::left("sidebar")
             .exact_width(SIDEBAR_WIDTH)
@@ -789,11 +970,7 @@ impl eframe::App for KeyBindApp {
 
                 for (i, (icon, _label)) in tabs.iter().enumerate() {
                     let is_active = self.active_tab == i;
-                    let icon_color = if is_active {
-                        egui::Color32::WHITE
-                    } else {
-                        egui::Color32::from_rgb(120, 120, 120) // Gray icon
-                    };
+                    let icon_color = if is_active { theme.accent } else { theme.muted };
 
                     ui.add_space(8.0);
 
@@ -823,36 +1000,21 @@ impl eframe::App for KeyBindApp {
                         ui.painter().rect_filled(
                             button_rect,
                             10.0, // 10px rounded rect
-                            egui::Color32::from_rgba_unmultiplied(
-                                240,
-                                240,
-                                240,
-                                (20.0 * active_t) as u8,
-                            ),
+                            themed_alpha(theme.accent, (20.0 * active_t) as u8),
                         );
                         ui.painter().rect_stroke(
                             button_rect,
                             10.0,
                             egui::Stroke::new(
                                 1.0,
-                                egui::Color32::from_rgba_unmultiplied(
-                                    240,
-                                    240,
-                                    240,
-                                    (40.0 * active_t) as u8,
-                                ),
+                                themed_alpha(theme.accent, (40.0 * active_t) as u8),
                             ),
                         );
                     } else if hover_t > 0.0 {
                         ui.painter().rect_filled(
                             button_rect,
                             10.0,
-                            egui::Color32::from_rgba_unmultiplied(
-                                255,
-                                255,
-                                255,
-                                (10.0 * hover_t) as u8,
-                            ),
+                            themed_alpha(theme.text, (10.0 * hover_t) as u8),
                         );
                     }
 
@@ -877,15 +1039,9 @@ impl eframe::App for KeyBindApp {
                     ui.horizontal(|ui| {
                         ui.add_space(11.0); // manual centering offset for sidebar
                         ui.spacing_mut().item_spacing.x = 3.0;
-                        ui.label(
-                            egui::RichText::new("by")
-                                .color(egui::Color32::from_rgb(80, 80, 80))
-                                .size(10.0),
-                        );
+                        ui.label(egui::RichText::new("by").color(theme.subtle).size(10.0));
                         ui.hyperlink_to(
-                            egui::RichText::new("n3vzery")
-                                .color(egui::Color32::from_rgb(120, 120, 120))
-                                .size(10.0),
+                            egui::RichText::new("n3vzery").color(theme.muted).size(10.0),
                             "https://github.com/n3vzery",
                         );
                     });
@@ -895,7 +1051,7 @@ impl eframe::App for KeyBindApp {
                     // Version
                     ui.label(
                         egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                            .color(egui::Color32::from_rgb(100, 100, 100))
+                            .color(theme.subtle)
                             .size(10.0),
                     );
 
@@ -904,7 +1060,7 @@ impl eframe::App for KeyBindApp {
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d)))
+            .frame(egui::Frame::none().fill(theme.background))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if self.active_tab == 0 {
@@ -916,7 +1072,7 @@ impl eframe::App for KeyBindApp {
 
                         if let Some(msg) = &self.bind_conflict_message {
                             ui.vertical_centered(|ui| {
-                                ui.colored_label(egui::Color32::from_rgb(255, 180, 80), msg);
+                                ui.colored_label(theme.warning, msg);
                             });
                         }
 
@@ -958,7 +1114,7 @@ impl eframe::App for KeyBindApp {
                                 ui.add_space(CARD_SPACING);
                                 section_card(ui, "Options", |ui| {
                                     ui.colored_label(
-                                        egui::Color32::from_rgb(0xa9, 0xa9, 0xa9),
+                                        theme.muted,
                                         egui::RichText::new("PRESETS").strong(),
                                     );
                                     ui.add_space(4.0);
@@ -1040,10 +1196,10 @@ impl eframe::App for KeyBindApp {
                                     ui.horizontal(|ui| {
                                         let kill_btn = egui::Button::new(
                                             egui::RichText::new("KILL OAR")
-                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .color(theme.accent_text)
                                                 .strong(),
                                         )
-                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .fill(theme.accent)
                                         .rounding(6.0);
                                         if ui.add_sized([74.0, 24.0], kill_btn).clicked() {
                                             let mut cmd = std::process::Command::new("taskkill");
@@ -1055,10 +1211,10 @@ impl eframe::App for KeyBindApp {
 
                                         let open_btn = egui::Button::new(
                                             egui::RichText::new("OPEN OAR")
-                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .color(theme.accent_text)
                                                 .strong(),
                                         )
-                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .fill(theme.accent)
                                         .rounding(6.0);
                                         if ui.add_sized([78.0, 24.0], open_btn).clicked() {
                                             let mut cmd = std::process::Command::new("cmd");
@@ -1070,17 +1226,17 @@ impl eframe::App for KeyBindApp {
 
                                         let update_btn = egui::Button::new(
                                             egui::RichText::new("CHECK UPDATES")
-                                                .color(egui::Color32::from_rgb(0x0d, 0x0d, 0x0d))
+                                                .color(theme.accent_text)
                                                 .strong(),
                                         )
-                                        .fill(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0))
+                                        .fill(theme.accent)
                                         .rounding(6.0);
                                         if ui.add_sized([112.0, 24.0], update_btn).clicked() {
                                             if let Some(state_lock) = UPDATE_STATE.get()
-                                            && let Ok(mut update) = state_lock.lock()
-                                        {
-                                            update.skipped = false;
-                                        }
+                                                && let Ok(mut update) = state_lock.lock()
+                                            {
+                                                update.skipped = false;
+                                            }
                                             crate::update::check_for_updates();
                                         }
                                     });
@@ -1428,7 +1584,11 @@ impl eframe::App for KeyBindApp {
 
                             // Right Column
                             let right_ui = &mut columns[1];
-                            // Card 4: Spam & Click Macros
+                            // Card 4: Theme
+                            right_ui.add_space(CARD_SPACING);
+                            render_theme_card(right_ui, &mut s);
+
+                            // Card 5: Spam & Click Macros
                             right_ui.add_space(CARD_SPACING);
                             section_card(right_ui, "Spam & Click Macros", |ui| {
                                 settings_row(ui, "Auto Clicker Mode:", |ui| {
@@ -1725,9 +1885,9 @@ impl eframe::App for KeyBindApp {
                                     });
                             });
 
-                            // Card 5: Movement & Safety
+                            // Card 5: Movement
                             right_ui.add_space(CARD_SPACING);
-                            section_card(right_ui, "Movement & Safety", |ui| {
+                            section_card(right_ui, "Movement", |ui| {
                                 settings_row(ui, "Bhop Tap Interval:", |ui| {
                                     ui.horizontal(|ui| {
                                         let mut val = s.advanced_options.bhop_tap_interval_ms;
@@ -1847,6 +2007,7 @@ fn render_markdown(ui: &mut egui::Ui, text: &str) {
 }
 
 fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
+    let theme = active_theme(ui);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
 
@@ -1866,7 +2027,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                             ui.label(
                                 egui::RichText::new(&remaining[..end_bold])
                                     .strong()
-                                    .color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)),
+                                    .color(theme.text),
                             );
                             current = &remaining[end_bold + 2..];
                         } else {
@@ -1882,9 +2043,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                             ui.add(egui::Label::new(
                                 egui::RichText::new(&remaining[..end_code])
                                     .code()
-                                    .background_color(egui::Color32::from_rgba_unmultiplied(
-                                        128, 128, 128, 30,
-                                    )),
+                                    .background_color(themed_alpha(theme.muted, 30)),
                             ));
                             current = &remaining[end_code + 1..];
                         } else {
@@ -1902,7 +2061,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                         ui.label(
                             egui::RichText::new(&remaining[..end_bold])
                                 .strong()
-                                .color(egui::Color32::from_rgb(0xf0, 0xf0, 0xf0)),
+                                .color(theme.text),
                         );
                         current = &remaining[end_bold + 2..];
                     } else {
@@ -1919,9 +2078,7 @@ fn render_inline_styled_text(ui: &mut egui::Ui, text: &str) {
                         ui.add(egui::Label::new(
                             egui::RichText::new(&remaining[..end_code])
                                 .code()
-                                .background_color(egui::Color32::from_rgba_unmultiplied(
-                                    128, 128, 128, 30,
-                                )),
+                                .background_color(themed_alpha(theme.muted, 30)),
                         ));
                         current = &remaining[end_code + 1..];
                     } else {
