@@ -6,7 +6,7 @@
 
 Current version: **3.4.7**
 
-<img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
+<img width="681" height="569" alt="image" src="https://github.com/user-attachments/assets/77fd152c-1e44-4f09-b4bd-4900f1108774" />
 
 
 ---
