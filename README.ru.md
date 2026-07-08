@@ -6,7 +6,7 @@
 
 Текущая версия: **3.4.7**
 
-<img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
+<img width="681" height="569" alt="image" src="https://github.com/user-attachments/assets/55a70b04-93e3-45f4-af9d-a1951daaf89e" />
 
 
 ---
