@@ -9,6 +9,18 @@ Current version: **3.4.7**
 <img width="681" height="569" alt="image" src="https://github.com/user-attachments/assets/77fd152c-1e44-4f09-b4bd-4900f1108774" />
 
 
+> [!TIP]
+>
+> ### [🎉 Support me](./Funding.md)
+>
+> **USDT (TRC20)**: `TYVNm4kSzgcGrhqm6mNLfTNA6HxnUwHdQA`  
+> **BTC**: `bc1qs2hsxfchf8f50v3w6pn578d9mvv89ce6g5c4l0`  
+> **ETH**: `0xc9e21643fEEC08B1dC49119197f8E11a711aE621`  
+
+> [!CAUTION]
+>
+
+
 ---
 
 ## What it does
