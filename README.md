@@ -17,7 +17,6 @@ Current version: **3.4.7**
 > **BTC**: `bc1qs2hsxfchf8f50v3w6pn578d9mvv89ce6g5c4l0`  
 > **ETH**: `0xc9e21643fEEC08B1dC49119197f8E11a711aE621`  
 
-> [!CAUTION]
 >
 
 
