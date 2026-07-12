@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Builds nztool_oar in release mode and generates a SHA256 checksum file,
-    ready to drag-and-drop onto the GitHub Releases page alongside the .exe.
+    ready to drag-and-drop onto the GitLab Releases page alongside the .exe.
 
 .DESCRIPTION
     Place this script in the project root (next to Cargo.toml) and run it
@@ -99,14 +99,14 @@ Write-Host ""
 Write-Host "==> Done. Files ready to upload are in:" -ForegroundColor Cyan
 Write-Host "    $distDir" -ForegroundColor White
 Write-Host ""
-Write-Host "Next steps (GitHub Actions release):" -ForegroundColor Cyan
-Write-Host "  1. Commit and push main to origin and prod"
+Write-Host "Next steps (GitLab release):" -ForegroundColor Cyan
+Write-Host "  1. Commit and push main to gitlab"
 Write-Host "  2. git tag v$version"
-Write-Host "  3. git push prod v$version"
-Write-Host "     -> Actions builds nztool_oar.exe + nztool_oar.exe.sha256 and publishes the release"
+Write-Host "  3. git push gitlab v$version"
+Write-Host "  4. Upload dist\nztool_oar.exe and dist\nztool_oar.exe.sha256 to the GitLab release"
 Write-Host ""
 Write-Host "Manual upload (optional):" -ForegroundColor Cyan
-Write-Host "  Drag BOTH files from '$distDir' into the GitHub Release assets"
+Write-Host "  Drag BOTH files from '$distDir' into the GitLab Release assets"
 Write-Host ""
 
 # open the dist folder in Explorer for convenience

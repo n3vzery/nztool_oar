@@ -1379,7 +1379,7 @@ impl eframe::App for KeyBindApp {
                         ui.label(egui::RichText::new("by").color(theme.subtle).size(10.0));
                         ui.hyperlink_to(
                             egui::RichText::new("n3vzery").color(theme.muted).size(10.0),
-                            "https://github.com/n3vzery",
+                            "https://gitlab.com/n3vzery",
                         );
                     });
 

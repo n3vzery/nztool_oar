@@ -4,7 +4,7 @@
 
 **Макро-утилита для [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Горячие клавиши и автоматизации с графическим интерфейсом. Только Windows.
 
-Текущая версия: **3.5.0**
+Текущая версия: **3.5.1**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 
@@ -18,7 +18,7 @@ nztool oar это десктопное приложение на Rust с инт�
 - слушает назначенные клавиши и кнопки мыши;
 - запускает макросы **только когда в фокусе `OAR-Win64-Shipping.exe`** (если включён *Only OAR Window*);
 - сохраняет настройки в `%APPDATA%\nzconfig\`;
-- проверяет обновления на [GitHub Releases](https://github.com/n3vzery/nztool_oar/releases) и открывает официальную страницу релиза для ручной загрузки.
+- проверяет обновления на [GitLab Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases) и открывает официальную страницу релиза для ручной загрузки.
 
 ---
 
@@ -26,7 +26,7 @@ nztool oar это десктопное приложение на Rust с инт�
 
 ### Скачать готовый билд
 
-1. Откройте [Releases](https://github.com/n3vzery/nztool_oar/releases/latest).
+1. Откройте [Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases).
 2. Скачайте `nztool_oar.exe`.
 3. Запустите от обычного пользователя (права администратора не нужны).
 4. При первом запуске приложение создаст конфиг в `%APPDATA%\nzconfig\config.json`.
@@ -160,7 +160,7 @@ nztool oar это десктопное приложение на Rust с инт�
 |----------------|----------|
 | **KILL OAR** | Принудительно завершает `OAR-Win64-Shipping.exe` |
 | **OPEN OAR** | Запускает игру через Steam (`steam://launch/2551020`) |
-| **CHECK UPDATES** | Проверяет GitHub на новый релиз |
+| **CHECK UPDATES** | Проверяет GitLab на новый релиз |
 | **Only OAR Window** | Макросы работают только когда OAR в фокусе |
 | **System Timing** | Polling Interval и Focus Cache TTL (продвинутые настройки) |
 
@@ -172,7 +172,7 @@ nztool oar это десктопное приложение на Rust с инт�
 
 ### Автообновление
 
-При запуске приложение проверяет последний релиз на GitHub. Если версия новее, открывает официальную страницу релиза для ручной загрузки.
+При запуске приложение проверяет последний релиз на GitLab. Если версия новее, открывает официальную страницу релиза для ручной загрузки.
 
 ### Режим разработчика
 
@@ -224,7 +224,7 @@ cargo --version
 ### 2. Клонировать репозиторий
 
 ```powershell
-git clone https://github.com/n3vzery/nztool_oar.git
+git clone https://gitlab.com/n3vzery/nztool_oar.git
 cd nztool_oar
 ```
 
@@ -238,7 +238,7 @@ cargo build --release
 
 Результат: `target\release\nztool_oar.exe`
 
-**Release-билд с SHA256 (для GitHub Releases):**
+**Release-билд с SHA256 (для GitLab Releases):**
 
 ```powershell
 .\build_release.ps1
@@ -250,18 +250,17 @@ cargo build --release
 3. считает SHA256;
 4. копирует `nztool_oar.exe` и `nztool_oar.exe.sha256` в `dist\`.
 
-**Автоматический GitHub Release (рекомендуется):**
+**GitLab Release:**
 
-Пуш тега версии в [nztool_oar](https://github.com/n3vzery/nztool_oar) запускает [GitHub Actions](.github/workflows/release.yml). Workflow собирает релизный бинарник, создаёт `nztool_oar.exe.sha256` (64 hex-символа в нижнем регистре, без перевода строки в конце) и прикрепляет оба файла к GitHub Release. Пользователь загружает обновления вручную с официальной страницы релиза.
+Публичный релиз находится в [GitLab Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases). Соберите релизный бинарник, создайте `nztool_oar.exe.sha256` (64 hex-символа в нижнем регистре, без перевода строки в конце) и прикрепите оба файла к GitLab Release. Пользователь загружает обновления вручную с официальной страницы релиза.
 
 ```powershell
-# 1. Поднять version в Cargo.toml, закоммитить, запушить main в оба remote
-git push origin main
-git push prod main
+# 1. Поднять version в Cargo.toml, закоммитить, запушить main в GitLab
+git push gitlab main
 
-# 2. Тег и пуш в prod (публичный репозиторий релизов)
+# 2. Тег и пуш в GitLab
 git tag v3.4.3
-git push prod v3.4.3
+git push gitlab v3.4.3
 ```
 
 Тег должен совпадать с `Cargo.toml` (например, тег `v3.4.3` → `version = "3.4.3"`).
@@ -287,7 +286,7 @@ nztool_oar/
 │   ├── worker.rs       # логика макросов
 │   ├── state.rs        # конфиг, пресеты, фокус OAR
 │   ├── features.rs     # ID функций и бинды
-│   ├── update.rs       # проверка релиза на GitHub
+│   ├── update.rs       # проверка релиза на GitLab
 │   └── utils.rs        # логирование
 └── .cargo/config.toml  # линкер: rust-lld (быстрее линковка)
 ```
@@ -325,4 +324,4 @@ cargo build
 
 ## Автор
 
-[n3vzery](https://github.com/n3vzery)
+[n3vzery](https://gitlab.com/n3vzery)

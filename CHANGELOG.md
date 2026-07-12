@@ -2,11 +2,20 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.5.1
+
+### Fix
+
+- Update checking now uses GitLab Releases after the project migration
+- Public release and author links now point to GitLab
+
+---
+
 ## v3.5.0
 
 ### Security
 
-- Updates now open the official GitHub release page instead of replacing the running executable from release assets
+- Updates now open the official release page instead of replacing the running executable from release assets
 - Use absolute Windows system paths for OAR controls and opening the log directory
 - Clamp loaded macro settings to the ranges exposed by the UI
 

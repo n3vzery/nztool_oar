@@ -13,11 +13,14 @@ pub struct UpdateState {
 
 pub static UPDATE_STATE: OnceLock<Arc<Mutex<UpdateState>>> = OnceLock::new();
 
+const GITLAB_RELEASES_API: &str =
+    "https://gitlab.com/api/v4/projects/n3vzery%2Fnztool_oar/releases?per_page=1";
+const GITLAB_RELEASE_PAGE_BASE: &str = "https://gitlab.com/n3vzery/nztool_oar/-/releases";
+
 #[derive(serde::Deserialize)]
-pub struct GithubRelease {
+pub struct GitlabRelease {
     pub tag_name: String,
-    pub html_url: String,
-    pub body: Option<String>,
+    pub description: Option<String>,
 }
 
 pub fn is_version_newer(new: &str, current: &str) -> bool {
@@ -69,7 +72,7 @@ pub fn init_state() -> Arc<Mutex<UpdateState>> {
 pub fn check_for_updates() {
     let state = init_state();
     thread::spawn(move || {
-        let response = ureq::get("https://api.github.com/repos/n3vzery/nztool_oar/releases/latest")
+        let response = ureq::get(GITLAB_RELEASES_API)
             .set("User-Agent", "nztool_oar")
             .call();
 
@@ -81,12 +84,17 @@ pub fn check_for_updates() {
             }
         };
 
-        let release: GithubRelease = match response.into_json() {
+        let releases: Vec<GitlabRelease> = match response.into_json() {
             Ok(r) => r,
             Err(e) => {
                 warn!("Failed to parse update release JSON: {:?}", e);
                 return;
             }
+        };
+
+        let Some(release) = releases.into_iter().next() else {
+            warn!("GitLab release list is empty");
+            return;
         };
 
         let clean_tag = release.tag_name.trim_start_matches('v');
@@ -95,11 +103,16 @@ pub fn check_for_updates() {
         if is_version_newer(clean_tag, current_version)
             && let Some(mut s) = lock_update(&state)
         {
+            let release_notes = release
+                .description
+                .map(|body| body.trim_start_matches('\u{feff}').to_owned())
+                .filter(|body| !body.trim().is_empty());
+
             s.has_update = true;
             s.new_version = release.tag_name.clone();
-            s.release_url = release.html_url.clone();
+            s.release_url = format!("{}/{}", GITLAB_RELEASE_PAGE_BASE, release.tag_name);
             s.status = format!("New version {} is available!", release.tag_name);
-            s.body = release.body.clone();
+            s.body = release_notes;
         }
     });
 }

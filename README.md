@@ -4,7 +4,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.5.0**
+Current version: **3.5.1**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 
@@ -18,7 +18,7 @@ nztool oar is a Rust desktop app with an egui UI. It:
 - listens for assigned keys and mouse buttons;
 - runs macros **only when `OAR-Win64-Shipping.exe` is focused** (if *Only OAR Window* is enabled);
 - saves settings to `%APPDATA%\nzconfig\`;
-- checks for updates on [GitHub Releases](https://github.com/n3vzery/nztool_oar/releases).
+- checks for updates on [GitLab Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases).
 
 ---
 
@@ -26,7 +26,7 @@ nztool oar is a Rust desktop app with an egui UI. It:
 
 ### Download a prebuilt binary
 
-1. Open [Releases](https://github.com/n3vzery/nztool_oar/releases/latest).
+1. Open [Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases).
 2. Download `nztool_oar.exe`.
 3. Run as a normal user (admin rights are not required).
 4. On first launch, the app creates a config at `%APPDATA%\nzconfig\config.json`.
@@ -160,7 +160,7 @@ Preset files: `%APPDATA%\nzconfig\presets\*.json`
 |-----------------|-------------|
 | **KILL OAR** | Force-kills `OAR-Win64-Shipping.exe` |
 | **OPEN OAR** | Launches the game via Steam (`steam://launch/2551020`) |
-| **CHECK UPDATES** | Checks GitHub for a new release |
+| **CHECK UPDATES** | Checks GitLab for a new release |
 | **Only OAR Window** | Macros only run when OAR is focused |
 | **System Timing** | Polling Interval and Focus Cache TTL (advanced) |
 
@@ -172,7 +172,7 @@ Preset files: `%APPDATA%\nzconfig\presets\*.json`
 
 ### Auto-update
 
-On startup, the app checks the latest GitHub release. If a newer version exists, it opens the official release page for a manual download.
+On startup, the app checks the latest GitLab release. If a newer version exists, it opens the official release page for a manual download.
 
 ### Developer mode
 
@@ -224,7 +224,7 @@ cargo --version
 ### 2. Clone the repo
 
 ```powershell
-git clone https://github.com/n3vzery/nztool_oar.git
+git clone https://gitlab.com/n3vzery/nztool_oar.git
 cd nztool_oar
 ```
 
@@ -238,7 +238,7 @@ cargo build --release
 
 Output: `target\release\nztool_oar.exe`
 
-**Release build with SHA256 (for GitHub Releases):**
+**Release build with SHA256 (for GitLab Releases):**
 
 ```powershell
 .\build_release.ps1
@@ -250,18 +250,17 @@ The script:
 3. computes SHA256;
 4. copies `nztool_oar.exe` and `nztool_oar.exe.sha256` to `dist\`.
 
-**Automated GitHub Release (recommended):**
+**GitLab Release:**
 
-Pushing a version tag to [nztool_oar](https://github.com/n3vzery/nztool_oar) triggers [GitHub Actions](.github/workflows/release.yml). The workflow builds the release binary, writes `nztool_oar.exe.sha256` (64 lowercase hex chars, no trailing newline), and attaches both files to the GitHub Release. Users download updates manually from the official release page.
+The public release lives on [GitLab Releases](https://gitlab.com/n3vzery/nztool_oar/-/releases). Build the release binary, write `nztool_oar.exe.sha256` (64 lowercase hex chars, no trailing newline), and attach both files to the GitLab Release. Users download updates manually from the official release page.
 
 ```powershell
-# 1. Bump version in Cargo.toml, commit, push main to both remotes
-git push origin main
-git push prod main
+# 1. Bump version in Cargo.toml, commit, push main to GitLab
+git push gitlab main
 
-# 2. Tag and push to prod (public releases repo)
+# 2. Tag and push to GitLab
 git tag v3.4.3
-git push prod v3.4.3
+git push gitlab v3.4.3
 ```
 
 The tag must match `Cargo.toml` (e.g. tag `v3.4.3` → `version = "3.4.3"`).
@@ -287,7 +286,7 @@ nztool_oar/
 │   ├── worker.rs       # macro logic
 │   ├── state.rs        # config, presets, OAR focus
 │   ├── features.rs     # feature IDs and binds
-│   ├── update.rs       # GitHub release check
+│   ├── update.rs       # GitLab release check
 │   └── utils.rs        # logging
 └── .cargo/config.toml  # linker: rust-lld (faster linking)
 ```
@@ -325,4 +324,4 @@ Released under [GNU GPL v3](LICENSE).
 
 ## Author
 
-[n3vzery](https://github.com/n3vzery)
+[n3vzery](https://gitlab.com/n3vzery)
