@@ -4,7 +4,7 @@
 
 **Macro utility for [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Hotkeys and automations with a graphical UI. Windows only.
 
-Current version: **3.4.7**
+Current version: **3.5.0**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 
@@ -172,7 +172,7 @@ Preset files: `%APPDATA%\nzconfig\presets\*.json`
 
 ### Auto-update
 
-On startup, the app checks the latest GitHub release. If a newer version exists, it offers to download `nztool_oar.exe` with SHA256 verification.
+On startup, the app checks the latest GitHub release. If a newer version exists, it opens the official release page for a manual download.
 
 ### Developer mode
 
@@ -252,7 +252,7 @@ The script:
 
 **Automated GitHub Release (recommended):**
 
-Pushing a version tag to [nztool_oar](https://github.com/n3vzery/nztool_oar) triggers [GitHub Actions](.github/workflows/release.yml). The workflow builds the release binary, writes `nztool_oar.exe.sha256` (64 lowercase hex chars, no trailing newline), and attaches both files to the GitHub Release. Auto-update requires both assets.
+Pushing a version tag to [nztool_oar](https://github.com/n3vzery/nztool_oar) triggers [GitHub Actions](.github/workflows/release.yml). The workflow builds the release binary, writes `nztool_oar.exe.sha256` (64 lowercase hex chars, no trailing newline), and attaches both files to the GitHub Release. Users download updates manually from the official release page.
 
 ```powershell
 # 1. Bump version in Cargo.toml, commit, push main to both remotes
@@ -287,7 +287,7 @@ nztool_oar/
 │   ├── worker.rs       # macro logic
 │   ├── state.rs        # config, presets, OAR focus
 │   ├── features.rs     # feature IDs and binds
-│   ├── update.rs       # GitHub auto-update
+│   ├── update.rs       # GitHub release check
 │   └── utils.rs        # logging
 └── .cargo/config.toml  # linker: rust-lld (faster linking)
 ```

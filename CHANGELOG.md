@@ -2,6 +2,21 @@
 
 All notable changes to nztool_oar are documented here.
 
+## v3.5.0
+
+### Security
+
+- Updates now open the official GitHub release page instead of replacing the running executable from release assets
+- Use absolute Windows system paths for OAR controls and opening the log directory
+- Clamp loaded macro settings to the ranges exposed by the UI
+
+### Reliability
+
+- Side mouse button hooks now dispatch through a bounded queue, preventing hook delays and thread bursts
+- Add explicit type annotations to the window-procedure pointer conversion
+
+---
+
 ## v3.4.7
 
 ### Fix

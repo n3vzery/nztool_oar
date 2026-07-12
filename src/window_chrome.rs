@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, GetClientRect, GWLP_WNDPROC, HTBOTTOM, HTBOTTOMLEFT,
+    CallWindowProcW, DefWindowProcW, GWLP_WNDPROC, GetClientRect, HTBOTTOM, HTBOTTOMLEFT,
     HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IsZoomed,
     SetWindowLongPtrW, WM_NCHITTEST, WNDPROC,
 };
@@ -19,8 +19,14 @@ static PREV_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 pub fn update_metrics(ctx: &egui::Context, border: f32, title_bar: f32, title_buttons: f32) {
     let scale = ctx.pixels_per_point();
     BORDER_PX.store((border * scale).round().max(4.0) as i32, Ordering::Relaxed);
-    TITLE_BAR_PX.store((title_bar * scale).round().max(1.0) as i32, Ordering::Relaxed);
-    TITLE_BUTTONS_PX.store((title_buttons * scale).round().max(0.0) as i32, Ordering::Relaxed);
+    TITLE_BAR_PX.store(
+        (title_bar * scale).round().max(1.0) as i32,
+        Ordering::Relaxed,
+    );
+    TITLE_BUTTONS_PX.store(
+        (title_buttons * scale).round().max(0.0) as i32,
+        Ordering::Relaxed,
+    );
 }
 
 pub fn install(frame: &eframe::Frame) -> bool {
@@ -42,11 +48,7 @@ pub fn install(frame: &eframe::Frame) -> bool {
     };
 
     unsafe {
-        let prev = SetWindowLongPtrW(
-            hwnd,
-            GWLP_WNDPROC,
-            chrome_wnd_proc as *const () as isize,
-        );
+        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, chrome_wnd_proc as *const () as isize);
         if prev == 0 {
             warn!("window chrome: failed to subclass window");
             return false;
@@ -110,6 +112,10 @@ unsafe extern "system" fn chrome_wnd_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
 
-    let prev_proc: WNDPROC = Some(unsafe { std::mem::transmute(prev) });
+    let prev_proc: WNDPROC = Some(unsafe {
+        std::mem::transmute::<isize, unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT>(
+            prev,
+        )
+    });
     unsafe { CallWindowProcW(prev_proc, hwnd, msg, wparam, lparam) }
 }

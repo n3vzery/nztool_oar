@@ -3,7 +3,7 @@ use crate::state::{
     AppState, AutoClickerMode, ClickMethod, GLOBAL_STATE, InputState, ThemeConfig, ThemePreset,
     safe_lock,
 };
-use crate::update::{UPDATE_STATE, start_update};
+use crate::update::UPDATE_STATE;
 use crate::worker::{AUTO_CLICKER_MAX_DELAY_MS, AUTO_CLICKER_MIN_DELAY_MS};
 use eframe::egui;
 use log::error;
@@ -15,6 +15,14 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Console::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+fn system_executable(name: &str) -> std::path::PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join(name)
+}
 
 fn lerp_color(from: egui::Color32, to: egui::Color32, t: f32) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(
@@ -1147,7 +1155,7 @@ impl eframe::App for KeyBindApp {
                 .open(&mut is_open)
                 .show(ctx, |ui| {
                     ui.label(format!(
-                        "A new update ({}) is available. Do you want to update?",
+                        "A new update ({}) is available.",
                         update.new_version
                     ));
                     ui.add_space(8.0);
@@ -1162,23 +1170,18 @@ impl eframe::App for KeyBindApp {
                         ui.add_space(8.0);
                     }
 
-                    if update.in_progress {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(&update.status);
-                        });
-                    } else {
-                        ui.label(&update.status);
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            if ui.button("Update").clicked() {
-                                start_update();
-                            }
-                            if ui.button("Skip").clicked() {
-                                update.skipped = true;
-                            }
-                        });
-                    }
+                    ui.label("Open the official release page to download the update.");
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Open release").clicked() {
+                            let _ = std::process::Command::new(system_executable("explorer.exe"))
+                                .arg(&update.release_url)
+                                .spawn();
+                        }
+                        if ui.button("Skip").clicked() {
+                            update.skipped = true;
+                        }
+                    });
                 });
             if !is_open {
                 update.skipped = true;
@@ -1536,7 +1539,9 @@ impl eframe::App for KeyBindApp {
                                         .fill(theme.accent)
                                         .rounding(6.0);
                                         if ui.add_sized([74.0, 24.0], kill_btn).clicked() {
-                                            let mut cmd = std::process::Command::new("taskkill");
+                                            let mut cmd = std::process::Command::new(
+                                                system_executable("taskkill.exe"),
+                                            );
                                             cmd.args(["/IM", "OAR-Win64-Shipping.exe", "/F"]);
                                             use std::os::windows::process::CommandExt;
                                             cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
@@ -1551,8 +1556,10 @@ impl eframe::App for KeyBindApp {
                                         .fill(theme.accent)
                                         .rounding(6.0);
                                         if ui.add_sized([78.0, 24.0], open_btn).clicked() {
-                                            let mut cmd = std::process::Command::new("cmd");
-                                            cmd.args(["/C", "start", "", "steam://launch/2551020"]);
+                                            let mut cmd = std::process::Command::new(
+                                                system_executable("explorer.exe"),
+                                            );
+                                            cmd.arg("steam://launch/2551020");
                                             use std::os::windows::process::CommandExt;
                                             cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
                                             let _ = cmd.spawn();
@@ -2297,9 +2304,11 @@ impl eframe::App for KeyBindApp {
                                     if ui.button("Open Log Directory").clicked() {
                                         let config_path = crate::state::get_config_path();
                                         if let Some(parent) = config_path.parent() {
-                                            let _ = std::process::Command::new("explorer")
-                                                .arg(parent)
-                                                .spawn();
+                                            let _ = std::process::Command::new(system_executable(
+                                                "explorer.exe",
+                                            ))
+                                            .arg(parent)
+                                            .spawn();
                                         }
                                     }
                                 });
@@ -2311,7 +2320,6 @@ impl eframe::App for KeyBindApp {
                     // managed from the "Options" card on the Main dashboard (Tab 0).
                 });
             });
-
     }
 }
 

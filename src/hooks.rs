@@ -5,7 +5,7 @@ use crate::state::{
 use crate::worker::{Worker, WorkerMessage};
 use log::{error, info};
 use rdev::{Event, EventType, Key, grab};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -177,16 +177,18 @@ fn activate_bound_features(
     consumed
 }
 
-fn has_enabled_binding(bind_key: &BindKey) -> bool {
-    bound_feature_ids(bind_key)
-        .into_iter()
-        .any(is_feature_enabled)
-}
-
 // globals for mouse hook to dispatch xbutton events
 pub static MOUSE_HOOK_TX: OnceLock<mpsc::Sender<WorkerMessage>> = OnceLock::new();
 pub static MOUSE_HOOK_STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
 pub static MOUSE_HOOK_INPUT: OnceLock<InputState> = OnceLock::new();
+static MOUSE4_BINDING_ENABLED: AtomicBool = AtomicBool::new(false);
+static MOUSE5_BINDING_ENABLED: AtomicBool = AtomicBool::new(false);
+pub static MOUSE_BIND_TX: OnceLock<mpsc::SyncSender<BindKey>> = OnceLock::new();
+
+pub fn set_mouse_bindings(mouse4_enabled: bool, mouse5_enabled: bool) {
+    MOUSE4_BINDING_ENABLED.store(mouse4_enabled, Ordering::Release);
+    MOUSE5_BINDING_ENABLED.store(mouse5_enabled, Ordering::Release);
+}
 
 /// Low-level mouse hook callback. Must only be registered via `SetWindowsHookExW`.
 ///
@@ -213,22 +215,25 @@ pub unsafe extern "system" fn low_level_mouse_proc(
                 } else if w_param.0 as u32 == 0x020B || w_param.0 as u32 == 0x020C {
                     // WM_XBUTTONDOWN (0x020B) / WM_XBUTTONUP (0x020C) - side mouse buttons
                     let xbutton = (ms_ll.mouseData >> 16) as u16;
-                    let bind_key = if xbutton == 1 {
-                        BindKey::Mouse4
+                    let (bind_key, is_bound) = if xbutton == 1 {
+                        (
+                            BindKey::Mouse4,
+                            MOUSE4_BINDING_ENABLED.load(Ordering::Acquire),
+                        )
                     } else {
-                        BindKey::Mouse5
+                        (
+                            BindKey::Mouse5,
+                            MOUSE5_BINDING_ENABLED.load(Ordering::Acquire),
+                        )
                     };
 
-                    let is_bound = is_game_focused() && has_enabled_binding(&bind_key);
-
-                    if is_bound {
-                        // only dispatch macro on button down, not up
-                        if w_param.0 as u32 == 0x020B {
-                            thread::spawn(move || {
-                                handle_mouse_bind(bind_key);
-                            });
+                    if is_bound && GLOBAL_STATE.cached_focus_value.load(Ordering::Acquire) {
+                        if w_param.0 as u32 == 0x020B
+                            && let Some(tx) = MOUSE_BIND_TX.get()
+                        {
+                            // A full queue drops bursts instead of delaying the Windows hook.
+                            let _ = tx.try_send(bind_key);
                         }
-                        // block the event from reaching the game
                         return LRESULT(1);
                     }
                 }
@@ -352,6 +357,7 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
 
     // Create worker channel early so all threads can access it
     let (worker_tx, worker_rx) = mpsc::channel::<WorkerMessage>();
+    let (mouse_bind_tx, mouse_bind_rx) = mpsc::sync_channel::<BindKey>(32);
     let worker_tx_mod = worker_tx.clone();
     let worker_tx_hk = worker_tx.clone();
 
@@ -359,6 +365,13 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
     let _ = MOUSE_HOOK_TX.set(worker_tx.clone());
     let _ = MOUSE_HOOK_STATE.set(state.clone());
     let _ = MOUSE_HOOK_INPUT.set(input_state.clone());
+    let _ = MOUSE_BIND_TX.set(mouse_bind_tx);
+
+    thread::spawn(move || {
+        while let Ok(bind_key) = mouse_bind_rx.recv() {
+            handle_mouse_bind(bind_key);
+        }
+    });
 
     // Start the real mouse listener in a separate thread with a message loop
     thread::spawn(move || {
@@ -479,18 +492,14 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             let shift_down = input_mod_poll.is_shift_down();
             let all_disabled = input_mod_poll.are_all_macros_disabled();
 
-            if is_game_focused()
-                && !all_disabled
-                && shift_down
-                && !prev_shift
-            {
-                let is_shift_toggle_bound_and_enabled = [Key::ShiftLeft, Key::ShiftRight]
-                    .iter()
-                    .any(|&shift_key| {
+            if is_game_focused() && !all_disabled && shift_down && !prev_shift {
+                let is_shift_toggle_bound_and_enabled =
+                    [Key::ShiftLeft, Key::ShiftRight].iter().any(|&shift_key| {
                         bound_feature_ids(&BindKey::Keyboard(shift_key))
                             .iter()
                             .any(|&feature_id| {
-                                feature_id == FeatureId::ShiftToggle && is_feature_enabled(feature_id)
+                                feature_id == FeatureId::ShiftToggle
+                                    && is_feature_enabled(feature_id)
                             })
                     });
                 if is_shift_toggle_bound_and_enabled {

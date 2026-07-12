@@ -79,8 +79,7 @@ pub fn key_to_string(key: Key) -> String {
 
 // Convert string to ConfigKey then to rdev::Key
 pub fn string_to_key(s: &str) -> Option<Key> {
-    let normalized = if s.len() == 1 && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-    {
+    let normalized = if s.len() == 1 && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
         format!("Key{}", s.to_uppercase())
     } else {
         s.to_string()

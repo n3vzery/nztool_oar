@@ -4,7 +4,7 @@
 
 **Макро-утилита для [One-armed Robber](https://store.steampowered.com/app/2551020/Onearmed_robber/) (OAR).** Горячие клавиши и автоматизации с графическим интерфейсом. Только Windows.
 
-Текущая версия: **3.4.7**
+Текущая версия: **3.5.0**
 
 <img width="680" height="560" alt="image" src="https://github.com/user-attachments/assets/934d5d6d-54c0-42f2-b376-1f041fe031fc" />
 
@@ -18,7 +18,7 @@ nztool oar это десктопное приложение на Rust с инт�
 - слушает назначенные клавиши и кнопки мыши;
 - запускает макросы **только когда в фокусе `OAR-Win64-Shipping.exe`** (если включён *Only OAR Window*);
 - сохраняет настройки в `%APPDATA%\nzconfig\`;
-- проверяет обновления на [GitHub Releases](https://github.com/n3vzery/nztool_oar/releases).
+- проверяет обновления на [GitHub Releases](https://github.com/n3vzery/nztool_oar/releases) и открывает официальную страницу релиза для ручной загрузки.
 
 ---
 
@@ -172,7 +172,7 @@ nztool oar это десктопное приложение на Rust с инт�
 
 ### Автообновление
 
-При запуске приложение проверяет последний релиз на GitHub. Если версия новее, предлагает скачать `nztool_oar.exe` с проверкой SHA256.
+При запуске приложение проверяет последний релиз на GitHub. Если версия новее, открывает официальную страницу релиза для ручной загрузки.
 
 ### Режим разработчика
 
@@ -252,7 +252,7 @@ cargo build --release
 
 **Автоматический GitHub Release (рекомендуется):**
 
-Пуш тега версии в [nztool_oar](https://github.com/n3vzery/nztool_oar) запускает [GitHub Actions](.github/workflows/release.yml). Workflow собирает релизный бинарник, создаёт `nztool_oar.exe.sha256` (64 hex-символа в нижнем регистре, без перевода строки в конце) и прикрепляет оба файла к GitHub Release. Для автообновления нужны оба файла.
+Пуш тега версии в [nztool_oar](https://github.com/n3vzery/nztool_oar) запускает [GitHub Actions](.github/workflows/release.yml). Workflow собирает релизный бинарник, создаёт `nztool_oar.exe.sha256` (64 hex-символа в нижнем регистре, без перевода строки в конце) и прикрепляет оба файла к GitHub Release. Пользователь загружает обновления вручную с официальной страницы релиза.
 
 ```powershell
 # 1. Поднять version в Cargo.toml, закоммитить, запушить main в оба remote
@@ -287,7 +287,7 @@ nztool_oar/
 │   ├── worker.rs       # логика макросов
 │   ├── state.rs        # конфиг, пресеты, фокус OAR
 │   ├── features.rs     # ID функций и бинды
-│   ├── update.rs       # автообновление с GitHub
+│   ├── update.rs       # проверка релиза на GitHub
 │   └── utils.rs        # логирование
 └── .cargo/config.toml  # линкер: rust-lld (быстрее линковка)
 ```

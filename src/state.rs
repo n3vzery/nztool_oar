@@ -393,6 +393,27 @@ impl Default for AdvancedOptions {
     }
 }
 
+impl AdvancedOptions {
+    fn clamp_to_ui_ranges(&mut self) {
+        self.hacking_delay_ms = self.hacking_delay_ms.min(250);
+        self.hacking_postmessage_count = self.hacking_postmessage_count.clamp(1, 500);
+        self.hacking_esc_double_tap_delay_ms = self.hacking_esc_double_tap_delay_ms.min(250);
+        self.double_click_delay_ms = self.double_click_delay_ms.min(500);
+        self.double_click_count = self.double_click_count.clamp(2, 10);
+        self.bhop_tap_interval_ms = self.bhop_tap_interval_ms.clamp(1, 100);
+        self.poll_interval_ms = self.poll_interval_ms.clamp(1, 100);
+        self.no_fall_damage_delay_ms = self.no_fall_damage_delay_ms.min(500);
+        self.quick_exit_delay_ms = self.quick_exit_delay_ms.min(500);
+        self.fast_loadout_wheel_delta = self.fast_loadout_wheel_delta.clamp(-960, 960);
+        self.fast_loadout_click_pre_delay_ms = self.fast_loadout_click_pre_delay_ms.min(500);
+        self.hold_item_tap_delay_ms = self.hold_item_tap_delay_ms.min(250);
+        self.gangsta_grip_step_delay_ms = self.gangsta_grip_step_delay_ms.min(250);
+        self.restart_key_delay_ms = self.restart_key_delay_ms.min(500);
+        self.restart_settle_delay_ms = self.restart_settle_delay_ms.min(500);
+        self.focus_cache_ttl_ms = self.focus_cache_ttl_ms.min(1_000);
+    }
+}
+
 impl std::fmt::Display for AutoClickerMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -849,9 +870,12 @@ impl AppState {
                 feature.enabled = sf.enabled;
             }
         }
-        self.auto_clicker_delay = config.auto_clicker_delay;
+        self.auto_clicker_delay = config.auto_clicker_delay.clamp(
+            crate::worker::AUTO_CLICKER_MIN_DELAY_MS,
+            crate::worker::AUTO_CLICKER_MAX_DELAY_MS,
+        );
         self.auto_clicker_method = config.auto_clicker_method;
-        self.auto_clicker_click_count = config.auto_clicker_click_count;
+        self.auto_clicker_click_count = config.auto_clicker_click_count.clamp(1, 20);
         self.auto_clicker_mode = config.auto_clicker_mode;
         self.auto_clicker_key = config.auto_clicker_key;
         self.position_x = config.position_x;
@@ -866,6 +890,7 @@ impl AppState {
         self.trust_mode = config.trust_mode;
         self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
+        self.advanced_options.clamp_to_ui_ranges();
         self.theme = config.theme;
         GLOBAL_STATE
             .trust_mode
@@ -959,9 +984,12 @@ impl AppState {
                 feature.enabled = sf.enabled;
             }
         }
-        self.auto_clicker_delay = config.auto_clicker_delay;
+        self.auto_clicker_delay = config.auto_clicker_delay.clamp(
+            crate::worker::AUTO_CLICKER_MIN_DELAY_MS,
+            crate::worker::AUTO_CLICKER_MAX_DELAY_MS,
+        );
         self.auto_clicker_method = config.auto_clicker_method;
-        self.auto_clicker_click_count = config.auto_clicker_click_count;
+        self.auto_clicker_click_count = config.auto_clicker_click_count.clamp(1, 20);
         self.auto_clicker_mode = config.auto_clicker_mode;
         self.auto_clicker_key = config.auto_clicker_key;
         self.position_x = config.position_x;
@@ -976,6 +1004,7 @@ impl AppState {
         self.trust_mode = config.trust_mode;
         self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
+        self.advanced_options.clamp_to_ui_ranges();
         self.theme = config.theme;
         GLOBAL_STATE
             .trust_mode
@@ -1252,6 +1281,15 @@ impl AppState {
             }
         }
 
+        crate::hooks::set_mouse_bindings(
+            self.features
+                .iter()
+                .any(|feature| feature.bind_key == Some(BindKey::Mouse4) && feature.enabled),
+            self.features
+                .iter()
+                .any(|feature| feature.bind_key == Some(BindKey::Mouse5) && feature.enabled),
+        );
+
         GLOBAL_STATE
             .autoclicker_delay
             .store(self.auto_clicker_delay, Ordering::SeqCst);
@@ -1290,5 +1328,30 @@ impl AppState {
         GLOBAL_STATE
             .focus_cache_ttl_ms
             .store(self.advanced_options.focus_cache_ttl_ms, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AdvancedOptions;
+
+    #[test]
+    fn loaded_options_are_limited_to_ui_ranges() {
+        let mut options = AdvancedOptions {
+            hacking_postmessage_count: u32::MAX,
+            double_click_count: 0,
+            bhop_tap_interval_ms: 0,
+            poll_interval_ms: u64::MAX,
+            fast_loadout_wheel_delta: i32::MAX,
+            ..AdvancedOptions::default()
+        };
+
+        options.clamp_to_ui_ranges();
+
+        assert_eq!(options.hacking_postmessage_count, 500);
+        assert_eq!(options.double_click_count, 2);
+        assert_eq!(options.bhop_tap_interval_ms, 1);
+        assert_eq!(options.poll_interval_ms, 100);
+        assert_eq!(options.fast_loadout_wheel_delta, 960);
     }
 }
