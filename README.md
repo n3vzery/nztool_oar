@@ -13,9 +13,10 @@ Current version: **3.5.1**
 >
 > ### [🎉 Support me](./Funding.md)
 >
-> **USDT (TRC20)**: `TYVNm4kSzgcGrhqm6mNLfTNA6HxnUwHdQA`  
-> **BTC**: `bc1qs2hsxfchf8f50v3w6pn578d9mvv89ce6g5c4l0`  
-> **ETH**: `0xc9e21643fEEC08B1dC49119197f8E11a711aE621`  
+> **Solana**: `CyAcEFouumgnAqm4Z24frQVgwuRDapLK3FnMtVPRLYKN`  
+> **Ethereum**: `0x064532f115223298bd34551cea3b5563c101a115`  
+> **Bitcoin (SegWit)**: `bc1ql8k70eavvyllcxafxq6jvsgf47zepzl7d3qegu`  
+> **Bitcoin (Taproot)**: `bc1pdqzfvxfwwrsn63c96dqzcxsekmufe52hrwgskwxmm64uep7mphuqmafdel`  
 
 >
 
