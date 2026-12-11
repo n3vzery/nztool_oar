@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "nztool_oar"
-version = "26.12.1"
+version = "26.12.2"
 dependencies = [
  "base64",
  "ed25519-dalek",
