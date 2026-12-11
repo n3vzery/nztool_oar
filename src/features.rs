@@ -1,7 +1,6 @@
 use rdev::Key;
 use serde::{Deserialize, Serialize};
 
-// --- KEY MAPPING MACRO ---
 macro_rules! define_keys {
     ($name:ident { $($variant:ident => $rdev:ident),* $(,)? }) => {
         #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -65,7 +64,6 @@ define_keys!(ConfigKey {
     BackSlash => BackSlash, Minus => Minus, Equal => Equal, Backquote => BackQuote,
 });
 
-// Convert rdev::Key to ConfigKey then to string
 pub fn key_to_string(key: Key) -> String {
     let s = ConfigKey::from_rdev(key)
         .map(|k| k.to_string())
@@ -77,10 +75,8 @@ pub fn key_to_string(key: Key) -> String {
     }
 }
 
-// Convert string to ConfigKey then to rdev::Key
 pub fn string_to_key(s: &str) -> Option<Key> {
-    let normalized = if s.len() == 1 && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-    {
+    let normalized = if s.len() == 1 && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
         format!("Key{}", s.to_uppercase())
     } else {
         s.to_string()
@@ -118,7 +114,7 @@ impl BindKey {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FeatureId {
     #[serde(alias = "HackingPostMessage")]
     HackingClickMtd,
@@ -126,8 +122,12 @@ pub enum FeatureId {
     HackingJumpMtd,
     #[serde(alias = "HackingEsc")]
     HackingEscMtd,
+    #[serde(alias = "HackingRmbEsc", alias = "RmbEscMtd")]
+    HackingRmbEscMtd,
+    AutoHacking,
     TipsSkip,
     Restart,
+    AutoRestart,
     NoFallDamage,
     ShiftToggle,
     AutoClicker,
@@ -135,6 +135,7 @@ pub enum FeatureId {
     FastLoadout,
     Bhop,
     HoldItemBug,
+    SaveItem,
     #[serde(alias = "LMBHoldToggle")]
     KeepItemClicker,
     #[serde(alias = "GunAndTool")]
@@ -142,6 +143,32 @@ pub enum FeatureId {
     QuickExit,
     ToggleAllMacros,
     DoubleClick,
+}
+
+impl FeatureId {
+    /// Canonical feature IDs stored in portable preset codes (v1).
+    pub const ALL: [FeatureId; 20] = [
+        FeatureId::HackingClickMtd,
+        FeatureId::HackingJumpMtd,
+        FeatureId::HackingEscMtd,
+        FeatureId::HackingRmbEscMtd,
+        FeatureId::AutoHacking,
+        FeatureId::TipsSkip,
+        FeatureId::Restart,
+        FeatureId::AutoRestart,
+        FeatureId::NoFallDamage,
+        FeatureId::ShiftToggle,
+        FeatureId::AutoClicker,
+        FeatureId::FastLoadout,
+        FeatureId::Bhop,
+        FeatureId::HoldItemBug,
+        FeatureId::SaveItem,
+        FeatureId::KeepItemClicker,
+        FeatureId::GangstaGrip,
+        FeatureId::QuickExit,
+        FeatureId::ToggleAllMacros,
+        FeatureId::DoubleClick,
+    ];
 }
 
 impl std::fmt::Display for FeatureId {
@@ -157,14 +184,18 @@ impl std::str::FromStr for FeatureId {
             "HackingClickMtd" | "HackingPostMessage" => Ok(Self::HackingClickMtd),
             "HackingJumpMtd" | "HackingPostMessage2" => Ok(Self::HackingJumpMtd),
             "HackingEscMtd" | "HackingEsc" => Ok(Self::HackingEscMtd),
+            "HackingRmbEscMtd" | "HackingRmbEsc" | "RmbEscMtd" => Ok(Self::HackingRmbEscMtd),
+            "AutoHacking" => Ok(Self::AutoHacking),
             "TipsSkip" => Ok(Self::TipsSkip),
             "Restart" => Ok(Self::Restart),
+            "AutoRestart" => Ok(Self::AutoRestart),
             "NoFallDamage" => Ok(Self::NoFallDamage),
             "ShiftToggle" => Ok(Self::ShiftToggle),
             "AutoClicker" => Ok(Self::AutoClicker),
             "FastLoadout" | "GrabNoGun" => Ok(Self::FastLoadout),
             "Bhop" => Ok(Self::Bhop),
             "HoldItemBug" => Ok(Self::HoldItemBug),
+            "SaveItem" => Ok(Self::SaveItem),
             "KeepItemClicker" | "LMBHoldToggle" => Ok(Self::KeepItemClicker),
             "GangstaGrip" | "GunAndTool" => Ok(Self::GangstaGrip),
             "QuickExit" => Ok(Self::QuickExit),
@@ -191,7 +222,7 @@ impl std::fmt::Display for DoubleClickButton {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct SerializableFeature {
     pub id: FeatureId,
     pub bind_key: Option<String>,

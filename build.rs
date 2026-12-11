@@ -1,4 +1,8 @@
 fn main() {
+    // Psapi.lib is required for GetModuleBaseNameW (used in overlay to find OAR window)
+    #[cfg(target_os = "windows")]
+    println!("cargo:rustc-link-lib=Psapi");
+
     let kit_dirs = [
         r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64",
         r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.22621.0\x64",

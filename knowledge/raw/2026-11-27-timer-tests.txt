@@ -1,0 +1,20 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.05s
+     Running unittests src\main.rs (target\debug\deps\nztool_oar-7c45aa234a8a234e.exe)
+
+running 13 tests
+test timer::tests::clock_advance_drives_the_display ... ok
+test timer::tests::converts_truck_timespan_ticks ... ok
+test timer::tests::exit_to_menu_aborts_without_result ... ok
+test timer::tests::formats_duration_correctly ... ok
+test timer::tests::frozen_clock_switches_to_wall_time_without_jumping_back ... ok
+test timer::tests::next_mission_starts_a_new_run ... ok
+test timer::tests::run_starts_when_the_heist_clock_appears ... ok
+test timer::tests::restart_heist_rewinds_the_clock_and_resets_the_run ... ok
+test timer::tests::pause_freezes_the_display_without_stopping_or_resetting ... ok
+test timer::tests::snapshot_evaluates_target ... ok
+test timer::tests::stale_win_screen_does_not_finish_a_fresh_run ... ok
+test timer::tests::unreadable_clock_falls_back_to_wall_time ... ok
+test timer::tests::win_screen_finishes_with_a_target_result ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 0.02s
+

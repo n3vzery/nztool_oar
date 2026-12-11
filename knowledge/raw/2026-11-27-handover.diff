@@ -1,0 +1,1539 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 36e8144..2ef59ab 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,18 @@
+ 
+ All notable changes to nztool_oar are documented here.
+ 
++## v26.11.1
++
++### Fixed
++
++- Timer: quitting to the main menu now force-stops a running timer, including from the Esc pause menu, so it cannot keep counting.
++
++### Changed
++
++- Timer: while a heist is running, the overlay and in-app timer show the game's own HUD clock instead of the local stopwatch. Cursor start/stop and target logic are unchanged.
++
++---
++
+ ## v26.11.0
+ 
+ ### Added
+diff --git a/Cargo.lock b/Cargo.lock
+index f1bca87..f5948c2 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2155,7 +2155,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "nztool_oar"
+-version = "26.11.0"
++version = "26.11.1"
+ dependencies = [
+  "base64",
+  "eframe",
+diff --git a/Cargo.toml b/Cargo.toml
+index c2def80..bf87dd2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "nztool_oar"
+-version = "26.11.0"
++version = "26.11.1"
+ edition = "2024"
+ license = "AGPL-3.0-only"
+ 
+diff --git a/README.md b/README.md
+index d93d4a8..1f39ba6 100644
+--- a/README.md
++++ b/README.md
+@@ -19,7 +19,7 @@ Start the game, start the tool, click **bind** next to a macro, press a key, tur
+ ## What's inside
+ 
+ - **Hacking Device** - centers the cursor, clicks through the minigame, finishes with a click, a jump or a double Esc. If the cursor lands off-center on your setup, adjust the Y offset in Settings.
+-- **Speedrun timer** - reads the time from the game's memory, starts after the loading screen or on first movement, stops on the result screen with the same time the game shows. There is a transparent click-through overlay if you want the timer over the game.
++- **Speedrun timer** - starts when the game hides the cursor and stops when the cursor returns on the result screen. Esc pauses mid-run, and quitting to the main menu stops the run. There is a transparent click-through overlay if you want the timer over the game.
+ - **Clickers** - auto clicker (holds while you hold LMB), double click, save item, keep item, fast loadout, gangsta grip.
+ - **Movement** - bhop, shift toggle, no fall damage.
+ - **Buttons for lazy people** - kill OAR if it hangs, open OAR, open OBS.
+diff --git a/scripts/publish_gitlab.py b/scripts/publish_gitlab.py
+index 00d314e..03c5b62 100644
+--- a/scripts/publish_gitlab.py
++++ b/scripts/publish_gitlab.py
+@@ -12,7 +12,7 @@ def get_current_version():
+             m = re.match(r'^version\s*=\s*"([^"]+)"', line.strip())
+             if m:
+                 return "v" + m.group(1)
+-    return "v26.11.0"
++    return "v26.11.1"
+ 
+ def get_sha256():
+     with open("target/release/nztool_oar.exe.sha256", "r", encoding="utf-8") as f:
+diff --git a/src/hooks.rs b/src/hooks.rs
+index 592e043..5eec1f1 100644
+--- a/src/hooks.rs
++++ b/src/hooks.rs
+@@ -321,6 +321,13 @@ pub unsafe extern "system" fn low_level_keyboard_proc(
+                     w_param.0 as u32 == WM_KEYDOWN || w_param.0 as u32 == WM_SYSKEYDOWN;
+                 let is_key_up = w_param.0 as u32 == WM_KEYUP || w_param.0 as u32 == WM_SYSKEYUP;
+ 
++                // VK_ESCAPE = 0x1B. The timer hook runs before the game receives
++                // the key, so the pause flag is already set when the pause menu
++                // brings the cursor back.
++                if kb_ll.vkCode == 0x1B && is_key_down {
++                    crate::timer::handle_escape_press();
++                }
++
+                 // VK_SPACE = 0x20
+                 if kb_ll.vkCode == 0x20 {
+                     if is_key_down {
+diff --git a/src/overlay.rs b/src/overlay.rs
+index 7bb5feb..4308b14 100644
+--- a/src/overlay.rs
++++ b/src/overlay.rs
+@@ -280,18 +280,16 @@ fn run_overlay_window() {
+                 DeleteObject(bg_brush);
+ 
+                 let snap = crate::timer::get_snapshot(60.0, true, true);
+-                let time_str = crate::timer::format_time(snap.elapsed);
++                let time_str = crate::timer::format_time(snap.display_elapsed());
+                 let wide_str: Vec<u16> = OsStr::new(&time_str).encode_wide().collect();
+ 
+                 let text_color = match snap.phase {
+                     crate::timer::TimerPhase::Running => 0x0078F050, // BGR green
+-                    crate::timer::TimerPhase::Finished => {
+-                        if snap.target_met == Some(true) {
+-                            0x0032FF32
+-                        } else {
+-                            0x004646FF
+-                        }
+-                    }
++                    crate::timer::TimerPhase::Finished => match snap.target_met {
++                        Some(true) => 0x0032FF32,
++                        Some(false) => 0x004646FF,
++                        None => 0x0050D7FF,
++                    },
+                     _ => 0x0050D7FF, // BGR gold
+                 };
+ 
+diff --git a/src/timer.rs b/src/timer.rs
+index ffd0267..dace190 100644
+--- a/src/timer.rs
++++ b/src/timer.rs
+@@ -1,4 +1,4 @@
+-use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex, OnceLock};
+ use std::time::{Duration, Instant};
+ 
+@@ -17,6 +17,8 @@ pub enum TimerPhase {
+ pub struct TimerSnapshot {
+     pub phase: TimerPhase,
+     pub elapsed: Duration,
++    /// The value shown by the game's own HUD timer, when it is readable.
++    pub game_elapsed: Option<Duration>,
+     pub last_finished_time: Option<Duration>,
+     pub target_met: Option<bool>,
+     pub is_game_connected: bool,
+@@ -35,20 +37,31 @@ pub struct TimerSnapshot {
+     pub rodman_flasks_enabled: bool,
+ }
+ 
++impl TimerSnapshot {
++    /// Prefer the game's own HUD timer while a heist is running. The local
++    /// elapsed clock remains the fallback when the truck timer is unavailable.
++    pub fn display_elapsed(&self) -> Duration {
++        if self.phase == TimerPhase::Running {
++            self.game_elapsed.unwrap_or(self.elapsed)
++        } else {
++            self.elapsed
++        }
++    }
++}
++
+ struct InternalTimerState {
+     phase: TimerPhase,
+     start_time: Option<Instant>,
+     elapsed: Duration,
++    game_elapsed: Option<Duration>,
++    game_clock_seen_in_run: bool,
++    game_clock_absent_since: Option<Instant>,
++    /// Set after a menu or clock-gone stop. The next playable mission starts a new run.
++    awaiting_new_mission: bool,
+     last_finished_time: Option<Duration>,
+     target_met: Option<bool>,
+     is_game_connected: bool,
+     level_name: String,
+-    old_loading_ended: i32,
+-    old_end_heist: i32,
+-    old_end_tutorial: i32,
+-    old_match_active: i32,
+-    old_match_time: f32,
+-    old_alarm_tripped: i32,
+     debug_loading_ended: i32,
+     debug_end_heist: i32,
+     debug_end_tutorial: i32,
+@@ -57,54 +70,306 @@ struct InternalTimerState {
+     debug_alarm_tripped: i32,
+     debug_pawn_interactable: i32,
+     debug_pawn_keypad: bool,
+-    is_tutorial_level: bool,
+     auto_enabled: bool,
+     sound_enabled: bool,
+     target_time_seconds: f32,
+-    start_delay_ms: u32,
+     custom_success_sound: Option<String>,
+     custom_fail_sound: Option<String>,
+     rodman_flasks_enabled: bool,
+ }
+ 
++impl InternalTimerState {
++    fn new() -> Self {
++        Self {
++            phase: TimerPhase::WaitingForGame,
++            start_time: None,
++            elapsed: Duration::ZERO,
++            game_elapsed: None,
++            game_clock_seen_in_run: false,
++            game_clock_absent_since: None,
++            awaiting_new_mission: false,
++            last_finished_time: None,
++            target_met: None,
++            is_game_connected: false,
++            level_name: String::new(),
++            debug_loading_ended: 0,
++            debug_end_heist: 0,
++            debug_end_tutorial: 0,
++            debug_match_active: 0,
++            debug_match_time: 0.0,
++            debug_alarm_tripped: 0,
++            debug_pawn_interactable: 0,
++            debug_pawn_keypad: false,
++            auto_enabled: false,
++            sound_enabled: true,
++            target_time_seconds: 60.0,
++            custom_success_sound: None,
++            custom_fail_sound: None,
++            rodman_flasks_enabled: true,
++        }
++    }
++}
++
+ static STATE: OnceLock<Arc<Mutex<InternalTimerState>>> = OnceLock::new();
+ static WORKER_STARTED: AtomicBool = AtomicBool::new(false);
+ 
++/// Cursor transitions this close to an Esc key-down are part of a pause toggle.
++const ESC_PAUSE_GRACE_MS: u64 = 200;
++/// The main menu is checked a few times per second, not on every memory poll.
++const MAIN_MENU_CHECK_INTERVAL: Duration = Duration::from_millis(250);
++/// A drop of more than this many seconds in the game's heist clock means a new heist started.
++const GAME_CLOCK_REWIND_TOLERANCE: f32 = 1.0;
++/// How long the game's heist clock may vanish during a run before the run is stopped.
++const GAME_CLOCK_ABSENT_STOP: Duration = Duration::from_secs(3);
++
++static CURSOR_PAUSED: AtomicBool = AtomicBool::new(false);
++static CURSOR_PAUSE_ACTIVE: AtomicBool = AtomicBool::new(false);
++static ESCAPE_AT_MS: AtomicU64 = AtomicU64::new(u64::MAX);
++static MONOTONIC_EPOCH: OnceLock<Instant> = OnceLock::new();
++
++fn monotonic_ms() -> u64 {
++    MONOTONIC_EPOCH
++        .get_or_init(Instant::now)
++        .elapsed()
++        .as_millis() as u64
++}
++
++fn clear_cursor_pause() {
++    CURSOR_PAUSED.store(false, Ordering::Release);
++    ESCAPE_AT_MS.store(u64::MAX, Ordering::Release);
++}
++
++/// Returns true while a cursor transition may still be the pause menu opening
++/// or closing. The low-level keyboard hook sets the flag before the game
++/// receives Esc, so the cursor return that opens the pause menu is already
++/// covered when the worker sees it.
++fn esc_pause_grace_active() -> bool {
++    let escaped_at = ESCAPE_AT_MS.load(Ordering::Acquire);
++    escaped_at != u64::MAX && monotonic_ms().saturating_sub(escaped_at) <= ESC_PAUSE_GRACE_MS
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum CursorAction {
++    Ignore,
++    Start,
++    Stop,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum FinishMode {
++    Normal,
++    MenuAbort,
++}
++
++fn cursor_action(
++    previous_visible: bool,
++    visible: bool,
++    phase: &TimerPhase,
++    paused: bool,
++    esc_grace: bool,
++    auto_enabled: bool,
++) -> CursorAction {
++    if !auto_enabled || paused || esc_grace || previous_visible == visible {
++        return CursorAction::Ignore;
++    }
++
++    if !visible {
++        if *phase == TimerPhase::Running {
++            CursorAction::Ignore
++        } else {
++            CursorAction::Start
++        }
++    } else if *phase == TimerPhase::Running {
++        CursorAction::Stop
++    } else {
++        CursorAction::Ignore
++    }
++}
++
++/// The main menu is the only memory-based stop. It must win over both the
++/// cursor and the Esc pause flag so quitting from the pause menu cannot leave
++/// the timer running forever. It also applies to a manually started run.
++fn main_menu_should_stop(phase: &TimerPhase, is_main_menu: bool) -> bool {
++    is_main_menu && *phase == TimerPhase::Running
++}
++
++/// True when the game's heist clock jumped back to a much smaller value, which
++/// happens when a heist is restarted and the truck clock begins again.
++fn game_clock_rewound(previous: Option<Duration>, now_seconds: f32) -> bool {
++    previous.is_some_and(|prev| now_seconds + GAME_CLOCK_REWIND_TOLERANCE < prev.as_secs_f32())
++}
++
++/// The game's heist clock only exists while a mission is loaded. Once it has
++/// been seen during a run, a long absence means the player has left the mission.
++fn game_clock_gone_stop(seen_in_run: bool, absent_since: Option<Instant>) -> bool {
++    seen_in_run && absent_since.is_some_and(|since| since.elapsed() >= GAME_CLOCK_ABSENT_STOP)
++}
++
++/// The win screen sets its flag from 0 when a heist is completed. Tutorial maps
++/// read the tutorial flag, all other maps read the heist flag.
++fn end_screen_finish(
++    is_tutorial: bool,
++    prev_heist: i32,
++    heist: i32,
++    prev_tutorial: i32,
++    tutorial: i32,
++) -> bool {
++    if is_tutorial {
++        prev_tutorial > tutorial || (prev_tutorial == 0 && tutorial != 0)
++    } else {
++        prev_heist > heist || (prev_heist == 0 && heist != 0)
++    }
++}
++
++/// After a menu or clock-gone stop, a playable mission with the game clock
++/// present starts a new run from zero. This also covers Restart Heist, whose
++/// loading screen can outlast GAME_CLOCK_ABSENT_STOP.
++fn should_start_new_mission_run(
++    phase: &TimerPhase,
++    awaiting_new_mission: bool,
++    auto_enabled: bool,
++    loading_ended: i32,
++    clock_present: bool,
++) -> bool {
++    *phase == TimerPhase::Finished
++        && awaiting_new_mission
++        && auto_enabled
++        && loading_ended == 1
++        && clock_present
++}
++
++/// Called by the low-level keyboard hook for a real Esc key-down.
++pub fn handle_escape_press() {
++    if !CURSOR_PAUSE_ACTIVE.load(Ordering::Acquire) {
++        return;
++    }
++    if !crate::state::is_game_focused() {
++        return;
++    }
++    let was_paused = CURSOR_PAUSED.fetch_xor(true, Ordering::AcqRel);
++    ESCAPE_AT_MS.store(monotonic_ms(), Ordering::Release);
++    log::info!(
++        "OAR Timer: Esc pause {}",
++        if was_paused { "cleared" } else { "set" }
++    );
++}
++
++#[cfg(windows)]
++fn screen_cursor_visible() -> bool {
++    #[repr(C)]
++    struct CursorInfo {
++        cb_size: u32,
++        flags: u32,
++        h_cursor: isize,
++        x: i32,
++        y: i32,
++    }
++
++    const CURSOR_SHOWING: u32 = 0x0000_0001;
++
++    unsafe {
++        unsafe extern "system" {
++            fn GetCursorInfo(pci: *mut CursorInfo) -> i32;
++        }
++        let mut info = CursorInfo {
++            cb_size: std::mem::size_of::<CursorInfo>() as u32,
++            flags: 0,
++            h_cursor: 0,
++            x: 0,
++            y: 0,
++        };
++        GetCursorInfo(&mut info) != 0 && (info.flags & CURSOR_SHOWING) != 0
++    }
++}
++
++#[cfg(not(windows))]
++fn screen_cursor_visible() -> bool {
++    false
++}
++
++#[derive(Default)]
++struct CursorGate {
++    last_visible: Option<bool>,
++    last_focused: Option<bool>,
++}
++
++impl CursorGate {
++    fn reset(&mut self) {
++        self.last_visible = None;
++        self.last_focused = None;
++    }
++
++    /// Updates the baseline and returns the previous visibility only when the
++    /// sample is an actionable transition inside one continuous focus period.
++    /// Focus changes deliberately return None so alt-tabbing cannot start or
++    /// stop the timer.
++    fn update(&mut self, visible: bool, focused: bool) -> Option<bool> {
++        let focus_changed = self.last_focused.is_some() && self.last_focused != Some(focused);
++        let previous = if focused && !focus_changed {
++            self.last_visible.filter(|previous| *previous != visible)
++        } else {
++            None
++        };
++        self.last_visible = Some(visible);
++        self.last_focused = Some(focused);
++        previous
++    }
++}
++
++fn begin_cursor_run(state: &mut InternalTimerState) {
++    state.phase = TimerPhase::Running;
++    state.start_time = Some(Instant::now());
++    state.elapsed = Duration::ZERO;
++    state.game_elapsed = None;
++    state.game_clock_seen_in_run = false;
++    state.game_clock_absent_since = None;
++    state.awaiting_new_mission = false;
++    state.target_met = None;
++    clear_cursor_pause();
++    CURSOR_PAUSE_ACTIVE.store(state.auto_enabled, Ordering::Release);
++    log::info!("OAR Timer: started");
++}
++
++fn finish_run(
++    state: &mut InternalTimerState,
++    target_time: f32,
++    sound_enabled: bool,
++    mode: FinishMode,
++    custom_success: Option<&str>,
++    custom_fail: Option<&str>,
++) {
++    // Prefer the game's heist clock so the frozen time matches the value the
++    // overlay showed during the run. The local clock is the fallback.
++    let final_elapsed = state
++        .game_elapsed
++        .or_else(|| state.start_time.map(|start| start.elapsed()))
++        .unwrap_or(state.elapsed);
++    state.phase = TimerPhase::Finished;
++    state.elapsed = final_elapsed;
++    state.last_finished_time = Some(final_elapsed);
++
++    let success = final_elapsed.as_secs_f32() <= target_time;
++    // A menu abort freezes the time but is not a completed run, so it must not
++    // award a goal or update the personal best.
++    state.target_met = match mode {
++        FinishMode::Normal => Some(success),
++        FinishMode::MenuAbort => None,
++    };
++    clear_cursor_pause();
++    CURSOR_PAUSE_ACTIVE.store(false, Ordering::Release);
++
++    if mode == FinishMode::Normal && sound_enabled {
++        if success {
++            play_success_sound(custom_success);
++        } else {
++            play_fail_sound(custom_fail);
++        }
++    }
++}
++
+ fn get_state() -> Arc<Mutex<InternalTimerState>> {
+     STATE
+-        .get_or_init(|| {
+-            Arc::new(Mutex::new(InternalTimerState {
+-                phase: TimerPhase::WaitingForGame,
+-                start_time: None,
+-                elapsed: Duration::ZERO,
+-                last_finished_time: None,
+-                target_met: None,
+-                is_game_connected: false,
+-                level_name: String::new(),
+-                old_loading_ended: 0,
+-                old_end_heist: 0,
+-                old_end_tutorial: 0,
+-                old_match_active: 0,
+-                old_match_time: 0.0,
+-                old_alarm_tripped: 0,
+-                debug_loading_ended: 0,
+-                debug_end_heist: 0,
+-                debug_end_tutorial: 0,
+-                debug_match_active: 0,
+-                debug_match_time: 0.0,
+-                debug_alarm_tripped: 0,
+-                debug_pawn_interactable: 0,
+-                debug_pawn_keypad: false,
+-                is_tutorial_level: false,
+-                auto_enabled: false,
+-                sound_enabled: true,
+-                target_time_seconds: 60.0,
+-                start_delay_ms: 0,
+-                custom_success_sound: None,
+-                custom_fail_sound: None,
+-                rodman_flasks_enabled: true,
+-            }))
+-        })
++        .get_or_init(|| Arc::new(Mutex::new(InternalTimerState::new())))
+         .clone()
+ }
+ 
+@@ -112,7 +377,7 @@ pub fn sync_settings(
+     auto_enabled: bool,
+     sound_enabled: bool,
+     target_time: f32,
+-    start_delay_ms: u32,
++    _start_delay_ms: u32,
+     custom_success: Option<String>,
+     custom_fail: Option<String>,
+     rodman_flasks_enabled: bool,
+@@ -128,18 +393,39 @@ pub fn sync_settings(
+             };
+             state.start_time = None;
+             state.elapsed = Duration::ZERO;
++            state.game_elapsed = None;
+             state.target_met = None;
++            clear_cursor_pause();
++            CURSOR_PAUSE_ACTIVE.store(false, Ordering::Release);
+         }
+     }
+     state.auto_enabled = auto_enabled;
+     state.sound_enabled = sound_enabled;
+     state.target_time_seconds = target_time;
+-    state.start_delay_ms = start_delay_ms;
+     state.custom_success_sound = custom_success;
+     state.custom_fail_sound = custom_fail;
+     state.rodman_flasks_enabled = rodman_flasks_enabled;
+ }
+ 
++/// Converts an Unreal `FTimespan` tick count (100 ns units) to seconds.
++/// Values outside a plausible single-heist range are rejected so a stale or
++/// wrong truck pointer cannot put garbage on the overlay.
++fn timespan_ticks_to_seconds(ticks: i64) -> Option<f32> {
++    const TICKS_PER_SECOND: f64 = 10_000_000.0;
++    const MAX_HEIST_SECONDS: f64 = 24.0 * 60.0 * 60.0;
++
++    if ticks < 0 {
++        return None;
++    }
++
++    let seconds = ticks as f64 / TICKS_PER_SECOND;
++    if !seconds.is_finite() || seconds > MAX_HEIST_SECONDS {
++        return None;
++    }
++
++    Some(seconds as f32)
++}
++
+ pub fn format_time(d: Duration) -> String {
+     let total_millis = d.as_millis();
+     let mins = total_millis / 60_000;
+@@ -207,44 +493,6 @@ pub fn play_fail_sound(custom_path: Option<&str>) {
+     play_sound_bytes(EMBEDDED_HIT_SOUND);
+ }
+ 
+-#[cfg(windows)]
+-pub fn is_movement_key_pressed(oar_pid: u32) -> bool {
+-    unsafe {
+-        unsafe extern "system" {
+-            fn GetAsyncKeyState(vKey: i32) -> i16;
+-            fn GetForegroundWindow() -> isize;
+-            fn GetWindowThreadProcessId(hWnd: isize, lpdwProcessId: *mut u32) -> u32;
+-        }
+-        let fg = GetForegroundWindow();
+-        if fg != 0 {
+-            let mut fg_pid = 0u32;
+-            GetWindowThreadProcessId(fg, &mut fg_pid);
+-            let my_pid = std::process::id();
+-            if fg_pid == my_pid {
+-                return false;
+-            }
+-            if oar_pid != 0 && fg_pid != oar_pid {
+-                return false;
+-            }
+-        }
+-        // W (0x57), A (0x41), S (0x53), D (0x44), Space (0x20), Shift (0x10), E (0x45), Up (0x26), Left (0x25), Down (0x28), Right (0x27)
+-        const KEYS: [i32; 11] = [
+-            0x57, 0x41, 0x53, 0x44, 0x20, 0x10, 0x45, 0x26, 0x25, 0x28, 0x27,
+-        ];
+-        for &k in &KEYS {
+-            if (GetAsyncKeyState(k) & (0x8000u16 as i16)) != 0 {
+-                return true;
+-            }
+-        }
+-        false
+-    }
+-}
+-
+-#[cfg(not(windows))]
+-pub fn is_movement_key_pressed(_oar_pid: u32) -> bool {
+-    false
+-}
+-
+ pub fn get_snapshot(target_time: f32, sound_enabled: bool, auto_enabled: bool) -> TimerSnapshot {
+     let state_lock = get_state();
+     let state = state_lock.lock().unwrap();
+@@ -262,6 +510,7 @@ pub fn get_snapshot(target_time: f32, sound_enabled: bool, auto_enabled: bool) -
+     TimerSnapshot {
+         phase: state.phase.clone(),
+         elapsed: current_elapsed,
++        game_elapsed: state.game_elapsed,
+         last_finished_time: state.last_finished_time,
+         target_met: state.target_met,
+         is_game_connected: state.is_game_connected,
+@@ -284,10 +533,7 @@ pub fn get_snapshot(target_time: f32, sound_enabled: bool, auto_enabled: bool) -
+ pub fn manual_start() {
+     let state_lock = get_state();
+     let mut state = state_lock.lock().unwrap();
+-    state.phase = TimerPhase::Running;
+-    state.start_time = Some(Instant::now());
+-    state.elapsed = Duration::ZERO;
+-    state.target_met = None;
++    begin_cursor_run(&mut state);
+ }
+ 
+ pub fn manual_stop(
+@@ -299,24 +545,14 @@ pub fn manual_stop(
+     let state_lock = get_state();
+     let mut state = state_lock.lock().unwrap();
+     if state.phase == TimerPhase::Running {
+-        let final_elapsed = state
+-            .start_time
+-            .map(|s| s.elapsed())
+-            .unwrap_or(state.elapsed);
+-        state.phase = TimerPhase::Finished;
+-        state.elapsed = final_elapsed;
+-        state.last_finished_time = Some(final_elapsed);
+-
+-        let success = final_elapsed.as_secs_f32() <= target_time;
+-        state.target_met = Some(success);
+-
+-        if sound_enabled {
+-            if success {
+-                play_success_sound(custom_success);
+-            } else {
+-                play_fail_sound(custom_fail);
+-            }
+-        }
++        finish_run(
++            &mut state,
++            target_time,
++            sound_enabled,
++            FinishMode::Normal,
++            custom_success,
++            custom_fail,
++        );
+     }
+ }
+ 
+@@ -331,6 +567,8 @@ pub fn manual_reset() {
+     state.start_time = None;
+     state.elapsed = Duration::ZERO;
+     state.target_met = None;
++    clear_cursor_pause();
++    CURSOR_PAUSE_ACTIVE.store(false, Ordering::Release);
+ }
+ 
+ pub fn trigger_restart() {
+@@ -406,10 +644,14 @@ pub fn start_worker() {
+ 
+ fn worker_loop() {
+     let mut reader = OarMemoryReader::new();
+-    let mut armed_start_at: Option<Instant> = None;
++    let mut cursor_gate = CursorGate::default();
+     let mut last_auto_restart = Instant::now() - Duration::from_secs(10);
+     let mut last_auto_hack = Instant::now() - Duration::from_secs(10);
+     let mut last_flask_check = Instant::now() - Duration::from_secs(10);
++    let mut last_main_menu_check = Instant::now() - MAIN_MENU_CHECK_INTERVAL;
++    let mut logged_game_timer = false;
++    let mut prev_end_heist = 0i32;
++    let mut prev_end_tutorial = 0i32;
+     let mut poll_interval = Duration::from_millis(15);
+ 
+     loop {
+@@ -419,7 +661,6 @@ fn worker_loop() {
+             auto_enabled,
+             sound_enabled,
+             target_time,
+-            start_delay_ms,
+             custom_succ,
+             custom_fail,
+             rodman_flasks_enabled,
+@@ -430,13 +671,21 @@ fn worker_loop() {
+                 state.auto_enabled,
+                 state.sound_enabled,
+                 state.target_time_seconds,
+-                state.start_delay_ms,
+                 state.custom_success_sound.clone(),
+                 state.custom_fail_sound.clone(),
+                 state.rodman_flasks_enabled,
+             )
+         };
+ 
++        // Cursor visibility is the only automatic start/stop source. Sampling
++        // is skipped entirely while the timer feature is disabled.
++        let cursor_sample = if auto_enabled {
++            Some((screen_cursor_visible(), crate::state::is_game_focused()))
++        } else {
++            cursor_gate.reset();
++            None
++        };
++
+         let polled = reader.poll();
+ 
+         let state_lock = get_state();
+@@ -452,6 +701,46 @@ fn worker_loop() {
+             Duration::from_millis(250)
+         };
+ 
++        if let Some((visible, focused)) = cursor_sample {
++            if let Some(previous_visible) = cursor_gate.update(visible, focused) {
++                let paused = CURSOR_PAUSED.load(Ordering::Acquire);
++                let esc_grace = esc_pause_grace_active();
++                match cursor_action(
++                    previous_visible,
++                    visible,
++                    &state.phase,
++                    paused,
++                    esc_grace,
++                    auto_enabled,
++                ) {
++                    CursorAction::Start => {
++                        begin_cursor_run(&mut state);
++                        log::info!("OAR Timer: cursor hidden in focused game");
++                    }
++                    CursorAction::Stop => {
++                        finish_run(
++                            &mut state,
++                            target_time,
++                            sound_enabled,
++                            FinishMode::Normal,
++                            custom_succ.as_deref(),
++                            custom_fail.as_deref(),
++                        );
++                        log::info!(
++                            "OAR Timer: finished on cursor visible in {:?} (was {:?})",
++                            state.elapsed,
++                            previous_visible
++                        );
++                    }
++                    CursorAction::Ignore => {}
++                }
++            }
++        }
++        CURSOR_PAUSE_ACTIVE.store(
++            auto_enabled && state.phase == TimerPhase::Running,
++            Ordering::Release,
++        );
++
+         let Some(data) = polled else {
+             if state.phase != TimerPhase::Running {
+                 state.phase = TimerPhase::WaitingForGame;
+@@ -470,9 +759,108 @@ fn worker_loop() {
+             state.phase = TimerPhase::WaitingForGame;
+         }
+ 
++        // The game's heist clock exists only while a mission is loaded. A rewind
++        // means the player restarted the heist, so the run starts over.
++        if state.phase == TimerPhase::Running {
++            match data.game_elapsed {
++                Some(seconds) => {
++                    if game_clock_rewound(state.game_elapsed, seconds) {
++                        begin_cursor_run(&mut state);
++                        log::info!("OAR Timer: heist restarted, timer reset");
++                    }
++                    state.game_clock_seen_in_run = true;
++                    state.game_clock_absent_since = None;
++                }
++                None => {
++                    if state.game_clock_absent_since.is_none() {
++                        state.game_clock_absent_since = Some(Instant::now());
++                    }
++                }
++            }
++        }
++
++        // The win screen completes the run. This is a normal finish, so the target
++        // result and the success or fail sound are recorded. The minimum run time
++        // guards against a stale win screen left over from a previous heist.
++        let is_tutorial = data.level.to_ascii_lowercase().contains("tutor");
++        let run_old_enough = state
++            .start_time
++            .map(|start| start.elapsed())
++            .unwrap_or(Duration::ZERO)
++            >= Duration::from_millis(1500);
++        if state.phase == TimerPhase::Running
++            && run_old_enough
++            && end_screen_finish(
++                is_tutorial,
++                prev_end_heist,
++                data.end_heist,
++                prev_end_tutorial,
++                data.end_tutorial,
++            )
++        {
++            if let Some(seconds) = data.game_elapsed {
++                state.game_elapsed = Some(Duration::from_secs_f32(seconds));
++            }
++            finish_run(
++                &mut state,
++                target_time,
++                sound_enabled,
++                FinishMode::Normal,
++                custom_succ.as_deref(),
++                custom_fail.as_deref(),
++            );
++            log::info!(
++                "OAR Timer: finished on end screen after {:?}",
++                state.elapsed
++            );
++        }
++        prev_end_heist = data.end_heist;
++        prev_end_tutorial = data.end_tutorial;
++
++        // Stop when the player leaves the mission. Either the level name says main
++        // menu, or the game clock has been missing for a while after it was seen.
++        // This is deliberately not gated on auto_enabled: a manually started timer
++        // must also stop when the player is back in the menu. Checked a few times
++        // per second so a single failed memory read cannot end a run.
++        if state.phase == TimerPhase::Running
++            && last_main_menu_check.elapsed() >= MAIN_MENU_CHECK_INTERVAL
++        {
++            last_main_menu_check = Instant::now();
++            let clock_gone =
++                game_clock_gone_stop(state.game_clock_seen_in_run, state.game_clock_absent_since);
++            if main_menu_should_stop(&state.phase, is_main_menu) || clock_gone {
++                finish_run(
++                    &mut state,
++                    target_time,
++                    sound_enabled,
++                    FinishMode::MenuAbort,
++                    custom_succ.as_deref(),
++                    custom_fail.as_deref(),
++                );
++                state.awaiting_new_mission = true;
++                log::info!(
++                    "OAR Timer: stopped leaving mission (level {:?}, menu {}, clock gone {}) after {:?}",
++                    data.level,
++                    is_main_menu,
++                    clock_gone,
++                    state.elapsed
++                );
++            }
++        }
++
++        if should_start_new_mission_run(
++            &state.phase,
++            state.awaiting_new_mission,
++            auto_enabled,
++            data.loading_ended,
++            data.game_elapsed.is_some(),
++        ) {
++            begin_cursor_run(&mut state);
++            log::info!("OAR Timer: new mission loaded, timer started from zero");
++        }
++
+         if !data.level.is_empty() {
+             state.level_name = data.level.clone();
+-            state.is_tutorial_level = data.level.to_lowercase().contains("tutor");
+         }
+ 
+         state.debug_loading_ended = data.loading_ended;
+@@ -484,6 +872,21 @@ fn worker_loop() {
+         state.debug_pawn_interactable = data.pawn_interactable;
+         state.debug_pawn_keypad = data.pawn_is_keypad;
+ 
++        // Mirror the game's own heist clock while the run is active. Keeping
++        // the last value through an Esc pause freezes the display with the game.
++        if state.phase == TimerPhase::Running && !CURSOR_PAUSED.load(Ordering::Acquire) {
++            if let Some(seconds) = data.game_elapsed {
++                state.game_elapsed = Some(Duration::from_secs_f32(seconds));
++            }
++        }
++
++        if !logged_game_timer {
++            if let Some(seconds) = data.game_elapsed {
++                log::info!("OAR Timer: reading game truck timer ({:.3}s)", seconds);
++                logged_game_timer = true;
++            }
++        }
++
+         let auto_restart_enabled = crate::state::GLOBAL_STATE.feature_enabled
+             [crate::features::FeatureId::AutoRestart as usize]
+             .load(Ordering::SeqCst);
+@@ -533,129 +936,6 @@ fn worker_loop() {
+                 reader.patch_beaker_flasks(&data.level);
+             }
+         }
+-
+-        let is_loading = data.loading_ended == 0;
+-
+-        if !auto_enabled {
+-            armed_start_at = None;
+-        }
+-
+-        let elapsed_so_far = state
+-            .start_time
+-            .map(|s| s.elapsed())
+-            .unwrap_or(state.elapsed);
+-        // Minimum run time guards against stale end-screen widgets left over from a previous heist.
+-        let can_finish =
+-            state.phase == TimerPhase::Running && elapsed_so_far >= Duration::from_millis(1500);
+-
+-        // Edge-triggered finish: fires on a 0 -> non-zero transition only, so a lingering
+-        // WinUI instance from the previous run cannot instantly finish the new run.
+-        let is_tutorial = state.is_tutorial_level;
+-        let heist_finished = can_finish
+-            && if is_tutorial {
+-                (state.old_end_tutorial > data.end_tutorial)
+-                    || (state.old_end_tutorial == 0 && data.end_tutorial != 0)
+-            } else {
+-                (state.old_end_heist > data.end_heist)
+-                    || (state.old_end_heist == 0 && data.end_heist != 0)
+-            };
+-
+-        if heist_finished {
+-            let final_elapsed = if data.exact_finish_ticks >= 10_000_000 {
+-                Duration::from_micros((data.exact_finish_ticks as u64) / 10)
+-            } else {
+-                elapsed_so_far
+-            };
+-            log::info!("OAR Timer finished heist in {:?}", final_elapsed);
+-
+-            state.phase = TimerPhase::Finished;
+-            state.elapsed = final_elapsed;
+-            state.last_finished_time = Some(final_elapsed);
+-
+-            let success = final_elapsed.as_secs_f32() <= target_time;
+-            state.target_met = Some(success);
+-
+-            if sound_enabled {
+-                if success {
+-                    play_success_sound(custom_succ.as_deref());
+-                } else {
+-                    play_fail_sound(custom_fail.as_deref());
+-                }
+-            }
+-        } else if state.phase == TimerPhase::Finished && auto_enabled {
+-            if data.exact_finish_ticks >= 10_000_000 {
+-                let exact_elapsed = Duration::from_micros((data.exact_finish_ticks as u64) / 10);
+-                if state.elapsed != exact_elapsed {
+-                    state.elapsed = exact_elapsed;
+-                    state.last_finished_time = Some(exact_elapsed);
+-                    state.target_met = Some(exact_elapsed.as_secs_f32() <= target_time);
+-                }
+-            }
+-            if is_loading || is_main_menu {
+-                // Keep finished time displayed on result / end / menu screen
+-            } else if state.old_loading_ended == 0 && data.loading_ended == 1 {
+-                // Next playable heist map loaded: reset timer and arm for start
+-                log::info!("OAR Timer ready for next run: new map loaded");
+-                state.phase = TimerPhase::WaitingForStart;
+-                state.start_time = None;
+-                state.elapsed = Duration::ZERO;
+-                state.target_met = None;
+-            }
+-        } else if is_loading && auto_enabled {
+-            armed_start_at = None;
+-            if state.phase == TimerPhase::Running {
+-                log::info!("OAR Timer auto-reset: loading screen detected while running");
+-                state.phase = TimerPhase::WaitingForStart;
+-                state.start_time = None;
+-                state.elapsed = Duration::ZERO;
+-                state.target_met = None;
+-            }
+-        } else if state.phase == TimerPhase::WaitingForStart && auto_enabled {
+-            let loading_screen_ended = state.old_loading_ended == 0 && data.loading_ended == 1;
+-            let movement_detected = is_movement_key_pressed(reader.pid);
+-            let match_time_advancing =
+-                data.match_time > 0.0 && data.match_time != state.old_match_time;
+-
+-            if loading_screen_ended && data.loading_ended == 1 && data.end_heist == 0 {
+-                if start_delay_ms > 0 {
+-                    armed_start_at =
+-                        Some(Instant::now() + Duration::from_millis(start_delay_ms as u64));
+-                    log::info!("OAR Timer armed with {}ms fade delay", start_delay_ms);
+-                } else {
+-                    state.phase = TimerPhase::Running;
+-                    state.start_time = Some(Instant::now());
+-                    state.elapsed = Duration::ZERO;
+-                    state.target_met = None;
+-                    armed_start_at = None;
+-                    log::info!("OAR Timer started immediately on loading screen end");
+-                }
+-            } else if let Some(target) = armed_start_at {
+-                if Instant::now() >= target || movement_detected || match_time_advancing {
+-                    state.phase = TimerPhase::Running;
+-                    state.start_time = Some(Instant::now());
+-                    state.elapsed = Duration::ZERO;
+-                    state.target_met = None;
+-                    armed_start_at = None;
+-                    log::info!("OAR Timer started after fade delay / movement / match unpause");
+-                }
+-            } else if (movement_detected || match_time_advancing)
+-                && data.loading_ended == 1
+-                && data.end_heist == 0
+-            {
+-                state.phase = TimerPhase::Running;
+-                state.start_time = Some(Instant::now());
+-                state.elapsed = Duration::ZERO;
+-                state.target_met = None;
+-                log::info!("OAR Timer started on movement / match unpause in map");
+-            }
+-        }
+-
+-        state.old_loading_ended = data.loading_ended;
+-        state.old_end_heist = data.end_heist;
+-        state.old_end_tutorial = data.end_tutorial;
+-        state.old_match_active = data.match_active;
+-        state.old_match_time = data.match_time;
+-        state.old_alarm_tripped = data.alarm_tripped;
+     }
+ }
+ 
+@@ -665,22 +945,20 @@ struct GameMemoryData {
+     level: String,
+     end_tutorial: i32,
+     end_heist: i32,
++    /// Read from the game's own replicated heist timer on the truck actor.
++    game_elapsed: Option<f32>,
+     match_time: f32,
+     match_active: i32,
+     alarm_tripped: i32,
+     pawn_interactable: i32,
+     pawn_target: usize,
+     pawn_is_keypad: bool,
+-    exact_finish_ticks: i64,
+ }
+ 
+ struct OarMemoryReader {
+     process_handle: isize,
+     base_address: usize,
+     pid: u32,
+-    last_truck_ticks: i64,
+-    truck_stopped_ticks_count: u32,
+-    truck_seen_running: u32,
+     /// Earliest time to scan the process list again after a failed attach.
+     next_attach_attempt: Instant,
+ }
+@@ -691,9 +969,6 @@ impl OarMemoryReader {
+             process_handle: 0,
+             base_address: 0,
+             pid: 0,
+-            last_truck_ticks: 0,
+-            truck_stopped_ticks_count: 0,
+-            truck_seen_running: 0,
+             next_attach_attempt: Instant::now(),
+         }
+     }
+@@ -760,9 +1035,6 @@ impl OarMemoryReader {
+             self.process_handle = 0;
+             self.base_address = 0;
+             self.pid = 0;
+-            self.last_truck_ticks = 0;
+-            self.truck_stopped_ticks_count = 0;
+-            self.truck_seen_running = 0;
+         }
+     }
+ 
+@@ -801,9 +1073,6 @@ impl OarMemoryReader {
+             self.process_handle = handle;
+             self.base_address = base;
+             self.pid = pid;
+-            self.last_truck_ticks = 0;
+-            self.truck_stopped_ticks_count = 0;
+-            self.truck_seen_running = 0;
+             log::info!("Attached to OAR (PID: {}, Base: 0x{:X})", pid, base);
+             true
+         }
+@@ -963,9 +1232,7 @@ impl OarMemoryReader {
+         // Scan actors array in PersistentLevel (+0x30 -> +0x98) for RobberTruck / WinUI / End Heist trigger
+         let mut end_heist = 0i32;
+         let mut end_tutorial = 0i32;
+-        let mut current_truck_ticks = 0i64;
+-        let mut truck_is_tutorial = false;
+-        let mut exact_finish_ticks = 0i64;
++        let mut game_elapsed = None;
+ 
+         if gworld > 0x10000 {
+             if let Some(plvl) = unsafe { read_memory_raw::<usize>(h, gworld.wrapping_add(0x30)) } {
+@@ -989,6 +1256,21 @@ impl OarMemoryReader {
+                                             {
+                                                 let name_lower = name.to_ascii_lowercase();
+ 
++                                                // The truck replicates the heist clock as an FTimespan
++                                                // at RobberTruck_C + 0x420. This is the value the game's
++                                                // own HUD timer formats.
++                                                if game_elapsed.is_none()
++                                                    && name_lower.contains("robbertruck")
++                                                {
++                                                    game_elapsed = unsafe {
++                                                        read_memory_raw::<i64>(
++                                                            h,
++                                                            actor.wrapping_add(0x420),
++                                                        )
++                                                    }
++                                                    .and_then(timespan_ticks_to_seconds);
++                                                }
++
+                                                 // 1. Direct Win / UI actor check
+                                                 if name_lower.contains("winui")
+                                                     || name_lower.contains("ui_win")
+@@ -1004,55 +1286,6 @@ impl OarMemoryReader {
+                                                     }
+                                                     break;
+                                                 }
+-
+-                                                // 2. Getaway truck check: RobberTruck / TutorialRobberTruck
+-                                                if name_lower.contains("truck") {
+-                                                    let mut is_robber_truck =
+-                                                        name_lower.contains("robbertruck");
+-                                                    if !is_robber_truck {
+-                                                        if let Some(uclass) = unsafe {
+-                                                            read_memory_raw::<usize>(
+-                                                                h,
+-                                                                actor.wrapping_add(0x10),
+-                                                            )
+-                                                        } {
+-                                                            if uclass > 0x10000 {
+-                                                                if let Some(cname_id) = unsafe {
+-                                                                    read_memory_raw::<u32>(
+-                                                                        h,
+-                                                                        uclass.wrapping_add(0x18),
+-                                                                    )
+-                                                                } {
+-                                                                    if let Some(cname) =
+-                                                                        read_fname_string(
+-                                                                            h, base, cname_id,
+-                                                                        )
+-                                                                    {
+-                                                                        if cname
+-                                                                            .to_ascii_lowercase()
+-                                                                            .contains("robbertruck")
+-                                                                        {
+-                                                                            is_robber_truck = true;
+-                                                                        }
+-                                                                    }
+-                                                                }
+-                                                            }
+-                                                        }
+-                                                    }
+-
+-                                                    if is_robber_truck {
+-                                                        if let Some(ticks) = unsafe {
+-                                                            read_memory_raw::<i64>(
+-                                                                h,
+-                                                                actor.wrapping_add(0x420),
+-                                                            )
+-                                                        } {
+-                                                            current_truck_ticks = ticks;
+-                                                            truck_is_tutorial =
+-                                                                name_lower.contains("tutorial");
+-                                                        }
+-                                                    }
+-                                                }
+                                             }
+                                         }
+                                     }
+@@ -1064,37 +1297,6 @@ impl OarMemoryReader {
+             }
+         }
+ 
+-        // Detect the exact moment the in-game truck timer stops advancing: the van timer
+-        // freezes when the heist ends, which fires at the same moment as the end screen.
+-        // A pawn == 0 check is deliberately NOT used here: opening the pause menu (ESC)
+-        // can null the pawn pointer mid-heist and must never stop the timer.
+-        // truck_seen_running guards against a stale post-update offset: freeze only counts
+-        // after the ticks were actually observed advancing.
+-        if current_truck_ticks > 0 {
+-            if self.last_truck_ticks > 0 && current_truck_ticks == self.last_truck_ticks {
+-                if self.truck_seen_running >= 8 {
+-                    self.truck_stopped_ticks_count += 1;
+-                    // Frozen for >= 2 polls (~30ms) after running for at least 1 second.
+-                    if self.truck_stopped_ticks_count >= 2 && current_truck_ticks >= 10_000_000 {
+-                        end_heist = 1;
+-                        if truck_is_tutorial {
+-                            end_tutorial = 1;
+-                        }
+-                    }
+-                }
+-            } else if current_truck_ticks > self.last_truck_ticks {
+-                self.truck_stopped_ticks_count = 0;
+-                self.last_truck_ticks = current_truck_ticks;
+-                self.truck_seen_running = self.truck_seen_running.saturating_add(1);
+-            } else {
+-                self.truck_stopped_ticks_count = 0;
+-            }
+-        } else {
+-            self.last_truck_ticks = 0;
+-            self.truck_stopped_ticks_count = 0;
+-            self.truck_seen_running = 0;
+-        }
+-
+         // GUObjectArray scan for loading screen & win UI widget instances.
+         // Newly spawned widgets land at high indices, so only the tail is scanned.
+         let mut has_loading_widget = false;
+@@ -1195,35 +1397,6 @@ impl OarMemoryReader {
+                                                             if name.contains("Tutorial") {
+                                                                 end_tutorial = 1;
+                                                             }
+-                                                            static CACHED_WIN_TIME_OFF:
+-                                                                std::sync::atomic::AtomicUsize =
+-                                                                std::sync::atomic::AtomicUsize::new(
+-                                                                    0,
+-                                                                );
+-                                                            let mut off = CACHED_WIN_TIME_OFF
+-                                                                .load(Ordering::Relaxed);
+-                                                            if off == 0 {
+-                                                                if let Some(p) = find_property_offset_by_name(h, base, uclass, "FinishTime")
+-                                                                    .or_else(|| find_property_offset_by_name(h, base, uclass, "Timer"))
+-                                                                {
+-                                                                    CACHED_WIN_TIME_OFF.store(p, Ordering::Relaxed);
+-                                                                    off = p;
+-                                                                }
+-                                                            }
+-                                                            if off != 0 {
+-                                                                if let Some(t) = unsafe {
+-                                                                    read_memory_raw::<i64>(
+-                                                                        h,
+-                                                                        obj.wrapping_add(off),
+-                                                                    )
+-                                                                } {
+-                                                                    if t >= 10_000_000
+-                                                                        && t < 360_000_000_000
+-                                                                    {
+-                                                                        exact_finish_ticks = t;
+-                                                                    }
+-                                                                }
+-                                                            }
+                                                         }
+                                                     }
+                                                 }
+@@ -1238,10 +1411,6 @@ impl OarMemoryReader {
+             }
+         }
+ 
+-        if exact_finish_ticks == 0 && current_truck_ticks >= 10_000_000 {
+-            exact_finish_ticks = current_truck_ticks;
+-        }
+-
+         // Playable means: valid world outside the menu with a pawn or game state present,
+         // and no loading screen widget active. A destroyed pawn alone (escape into the
+         // van, pause menu) must NOT read as loading, otherwise the running timer resets
+@@ -1277,13 +1446,13 @@ impl OarMemoryReader {
+             level,
+             end_tutorial,
+             end_heist,
++            game_elapsed,
+             match_time,
+             match_active,
+             alarm_tripped,
+             pawn_interactable,
+             pawn_target,
+             pawn_is_keypad,
+-            exact_finish_ticks,
+         })
+     }
+ 
+@@ -1924,6 +2093,18 @@ fn find_oar_process_and_base() -> Option<(u32, usize)> {
+ mod tests {
+     use super::*;
+ 
++    static TEST_LOCK: Mutex<()> = Mutex::new(());
++
++    #[test]
++    fn converts_truck_timespan_ticks() {
++        assert_eq!(timespan_ticks_to_seconds(0), Some(0.0));
++        let seconds = timespan_ticks_to_seconds(1_500_000_000).expect("valid timespan");
++        assert!((seconds - 150.0).abs() < 0.001);
++
++        assert_eq!(timespan_ticks_to_seconds(-1), None);
++        assert_eq!(timespan_ticks_to_seconds(i64::MAX), None);
++    }
++
+     #[test]
+     fn formats_duration_correctly() {
+         assert_eq!(format_time(Duration::from_millis(0)), "00:00.000");
+@@ -1937,4 +2118,175 @@ mod tests {
+         let snapshot = get_snapshot(60.0, true, true);
+         assert_eq!(snapshot.target_time, 60.0);
+     }
++
++    #[test]
++    fn cursor_action_starts_only_on_shown_to_hidden_while_idle() {
++        let waiting = TimerPhase::WaitingForStart;
++        let running = TimerPhase::Running;
++        let finished = TimerPhase::Finished;
++
++        assert_eq!(
++            cursor_action(true, false, &waiting, false, false, true),
++            CursorAction::Start
++        );
++        assert_eq!(
++            cursor_action(true, false, &finished, false, false, true),
++            CursorAction::Start
++        );
++        assert_eq!(
++            cursor_action(false, false, &waiting, false, false, true),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(true, false, &running, false, false, true),
++            CursorAction::Ignore
++        );
++    }
++
++    #[test]
++    fn cursor_action_stops_only_on_hidden_to_shown_while_running() {
++        let waiting = TimerPhase::WaitingForStart;
++        let running = TimerPhase::Running;
++
++        assert_eq!(
++            cursor_action(false, true, &running, false, false, true),
++            CursorAction::Stop
++        );
++        assert_eq!(
++            cursor_action(false, true, &waiting, false, false, true),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(true, true, &running, false, false, true),
++            CursorAction::Ignore
++        );
++    }
++
++    #[test]
++    fn paused_or_esc_grace_ignores_cursor_in_both_directions() {
++        let waiting = TimerPhase::WaitingForStart;
++        let running = TimerPhase::Running;
++
++        assert_eq!(
++            cursor_action(true, false, &waiting, true, false, true),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(false, true, &running, true, false, true),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(true, false, &waiting, false, true, true),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(false, true, &running, false, true, true),
++            CursorAction::Ignore
++        );
++    }
++
++    #[test]
++    fn cursor_action_is_inert_when_auto_timer_is_disabled() {
++        let waiting = TimerPhase::WaitingForStart;
++        let running = TimerPhase::Running;
++
++        assert_eq!(
++            cursor_action(true, false, &waiting, false, false, false),
++            CursorAction::Ignore
++        );
++        assert_eq!(
++            cursor_action(true, true, &running, false, false, false),
++            CursorAction::Ignore
++        );
++    }
++
++    #[test]
++    fn cursor_gate_resets_baseline_across_focus_changes() {
++        let mut gate = CursorGate::default();
++
++        assert_eq!(gate.update(true, true), None);
++        assert_eq!(gate.update(false, true), Some(true));
++        assert_eq!(gate.update(true, false), None);
++        assert_eq!(gate.update(false, true), None);
++        assert_eq!(gate.update(true, true), Some(false));
++    }
++
++    #[test]
++    fn main_menu_stops_only_a_running_timer() {
++        assert!(main_menu_should_stop(&TimerPhase::Running, true));
++        assert!(!main_menu_should_stop(&TimerPhase::Finished, true));
++        assert!(!main_menu_should_stop(&TimerPhase::WaitingForStart, true));
++        assert!(!main_menu_should_stop(&TimerPhase::Running, false));
++    }
++
++    #[test]
++    fn game_clock_rewind_detects_restart_only_on_large_drop() {
++        assert!(!game_clock_rewound(None, 0.0));
++        assert!(game_clock_rewound(Some(Duration::from_secs(120)), 0.5));
++        assert!(!game_clock_rewound(Some(Duration::from_secs(120)), 119.8));
++        assert!(!game_clock_rewound(Some(Duration::from_secs(120)), 121.0));
++    }
++
++    #[test]
++    fn game_clock_gone_stops_only_after_being_seen_and_absent_long_enough() {
++        let long_ago = Some(Instant::now() - Duration::from_secs(5));
++        let just_now = Some(Instant::now());
++
++        assert!(!game_clock_gone_stop(false, long_ago));
++        assert!(!game_clock_gone_stop(true, None));
++        assert!(!game_clock_gone_stop(true, just_now));
++        assert!(game_clock_gone_stop(true, long_ago));
++    }
++
++    #[test]
++    fn end_screen_finish_fires_on_rising_edge_of_matching_flag() {
++        assert!(end_screen_finish(false, 0, 1, 0, 0));
++        assert!(!end_screen_finish(false, 1, 1, 0, 0));
++        assert!(!end_screen_finish(false, 0, 0, 0, 0));
++        assert!(end_screen_finish(true, 0, 0, 0, 1));
++        assert!(!end_screen_finish(true, 0, 0, 1, 1));
++        assert!(!end_screen_finish(true, 0, 1, 0, 0));
++    }
++
++    #[test]
++    fn main_menu_force_stop_clears_paused_flag() {
++        let _guard = TEST_LOCK.lock().unwrap();
++        clear_cursor_pause();
++
++        let mut state = InternalTimerState::new();
++        state.phase = TimerPhase::Running;
++        state.start_time = Some(Instant::now());
++        CURSOR_PAUSED.store(true, Ordering::Release);
++        CURSOR_PAUSE_ACTIVE.store(true, Ordering::Release);
++        ESCAPE_AT_MS.store(monotonic_ms(), Ordering::Release);
++
++        assert_eq!(
++            cursor_action(true, false, &state.phase, true, false, true),
++            CursorAction::Ignore
++        );
++        assert!(main_menu_should_stop(&state.phase, true));
++
++        finish_run(&mut state, 60.0, true, FinishMode::MenuAbort, None, None);
++
++        assert_eq!(state.phase, TimerPhase::Finished);
++        assert_eq!(state.target_met, None);
++        assert!(!CURSOR_PAUSED.load(Ordering::Acquire));
++        assert!(!CURSOR_PAUSE_ACTIVE.load(Ordering::Acquire));
++        assert_eq!(ESCAPE_AT_MS.load(Ordering::Acquire), u64::MAX);
++    }
++
++    #[test]
++    fn normal_finish_still_records_target_result() {
++        let _guard = TEST_LOCK.lock().unwrap();
++        clear_cursor_pause();
++
++        let mut state = InternalTimerState::new();
++        state.phase = TimerPhase::Running;
++        state.start_time = Some(Instant::now());
++
++        finish_run(&mut state, 60.0, true, FinishMode::Normal, None, None);
++
++        assert_eq!(state.phase, TimerPhase::Finished);
++        assert_eq!(state.target_met, Some(true));
++    }
+ }
+diff --git a/src/ui.rs b/src/ui.rs
+index 2d65d98..b372b69 100644
+--- a/src/ui.rs
++++ b/src/ui.rs
+@@ -3763,14 +3763,14 @@ impl eframe::App for KeyBindApp {
+                             left_ui.vertical(|ui| {
+                                 ui.add_space(CARD_SPACING);
+                                 section_card(ui, "Speedrun Timer", |ui| {
+-                                    let time_str = crate::timer::format_time(timer_snap.elapsed);
++                                    let time_str = crate::timer::format_time(timer_snap.display_elapsed());
+                                     let display_color = match timer_snap.phase {
+                                         crate::timer::TimerPhase::Running => theme.accent,
+                                         crate::timer::TimerPhase::Finished => {
+-                                            if timer_snap.target_met == Some(true) {
+-                                                egui::Color32::from_rgb(70, 220, 100)
+-                                            } else {
+-                                                egui::Color32::from_rgb(240, 80, 80)
++                                            match timer_snap.target_met {
++                                                Some(true) => egui::Color32::from_rgb(70, 220, 100),
++                                                Some(false) => egui::Color32::from_rgb(240, 80, 80),
++                                                None => theme.muted,
+                                             }
+                                         }
+                                         _ => theme.text,
+@@ -3794,13 +3794,13 @@ impl eframe::App for KeyBindApp {
+                                                 "WAITING: Game not detected"
+                                             }
+                                         }
+-                                        crate::timer::TimerPhase::WaitingForStart => "READY: Loading screen finish / Move (W/A/S/D)",
++                                        crate::timer::TimerPhase::WaitingForStart => "READY: Waiting for cursor to hide",
+                                         crate::timer::TimerPhase::Running => "HEIST IN PROGRESS",
+                                         crate::timer::TimerPhase::Finished => {
+-                                            if timer_snap.target_met == Some(true) {
+-                                                "GOAL MET! (Passed under target)"
+-                                            } else {
+-                                                "TARGET MISSED (Time exceeded)"
++                                            match timer_snap.target_met {
++                                                Some(true) => "GOAL MET! (Passed under target)",
++                                                Some(false) => "TARGET MISSED (Time exceeded)",
++                                                None => "RUN STOPPED (left to menu)",
+                                             }
+                                         }
+                                     };
+@@ -3808,10 +3808,10 @@ impl eframe::App for KeyBindApp {
+                                         crate::timer::TimerPhase::WaitingForStart => egui::Color32::from_rgb(255, 205, 80),
+                                         crate::timer::TimerPhase::Running => egui::Color32::from_rgb(80, 200, 120),
+                                         crate::timer::TimerPhase::Finished => {
+-                                            if timer_snap.target_met == Some(true) {
+-                                                egui::Color32::from_rgb(80, 220, 100)
+-                                            } else {
+-                                                egui::Color32::from_rgb(240, 80, 80)
++                                            match timer_snap.target_met {
++                                                Some(true) => egui::Color32::from_rgb(80, 220, 100),
++                                                Some(false) => egui::Color32::from_rgb(240, 80, 80),
++                                                None => theme.muted,
+                                             }
+                                         }
+                                         _ => theme.muted,
+@@ -4045,7 +4045,7 @@ impl eframe::App for KeyBindApp {
+ 
+ 
+ 
+-                                    settings_row(ui, "Auto Timer (Memory):", |ui| {
++                                    settings_row(ui, "Auto Timer (Cursor):", |ui| {
+                                         let mut auto = s.auto_timer_enabled;
+                                         let resp = ui.add(custom_toggle(&mut auto));
+                                         if resp.changed() {

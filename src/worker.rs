@@ -32,7 +32,6 @@ impl Drop for BlockInputGuard {
     }
 }
 
-// Worker thread messages for feature execution
 pub enum WorkerMessage {
     ShiftToggle,
     NoFallDamage(AdvancedOptions),
@@ -60,6 +59,22 @@ pub enum WorkerMessage {
         offset_y: i32,
         options: AdvancedOptions,
     },
+    HackingRmbEscMtd {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    },
+    AutoHacking {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    },
     TipsSkip {
         x: i32,
         w: i32,
@@ -74,6 +89,7 @@ pub enum WorkerMessage {
     },
     FastLoadout(AdvancedOptions),
     HoldItemBug(AdvancedOptions),
+    SaveItem(AdvancedOptions),
     GangstaGrip {
         digit: u32,
         options: AdvancedOptions,
@@ -86,7 +102,6 @@ pub enum WorkerMessage {
     DoubleClick(DoubleClickButton, AdvancedOptions),
 }
 
-// --- CONSTANTS ---
 pub const HACKING_DELAY_MS: u64 = 12;
 pub const MOUSE_CLICK_PRE_DELAY_MS: u64 = 2;
 pub const HOLD_ITEM_TAP_DELAY_MS: u64 = 1;
@@ -99,7 +114,6 @@ pub const POLL_INTERVAL_MS: u64 = 1;
 pub const AUTO_CLICKER_MIN_DELAY_MS: u32 = 0;
 pub const AUTO_CLICKER_MAX_DELAY_MS: u32 = 500;
 
-// pack coords to LPARAM for PostMessage
 pub fn pack_lparam(x: i32, y: i32) -> isize {
     let low = ((x as i16) as u16 as u32) as isize;
     let high = (((y as i16) as u16 as u32) << 16) as isize;
@@ -255,6 +269,27 @@ impl Worker {
         }
     }
 
+    pub fn hacking_rmb_esc_mtd(
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        offset_y: i32,
+        options: AdvancedOptions,
+    ) {
+        send_mouse_hold(DoubleClickButton::Right, true);
+        thread::sleep(Duration::from_millis(20));
+        send_mouse_hold(DoubleClickButton::Right, false);
+        thread::sleep(Duration::from_millis(
+            options.auto_hack_settle_delay_ms.max(50),
+        ));
+        Self::hacking_esc_mtd(x, y, w, h, offset_y, options);
+    }
+
+    pub fn auto_hacking(x: i32, y: i32, w: i32, h: i32, offset_y: i32, options: AdvancedOptions) {
+        Self::hacking_rmb_esc_mtd(x, y, w, h, offset_y, options);
+    }
+
     pub fn tips_skip(x: i32, w: i32, y_abs: i32, options: AdvancedOptions) {
         let _block = BlockInputGuard::new(options.navigation_block_input);
         move_mouse(x + w / 2, y_abs);
@@ -303,6 +338,39 @@ impl Worker {
         send_mouse_hold(DoubleClickButton::Left, false);
         thread::sleep(Duration::from_millis(options.hold_item_tap_delay_ms));
         send_key_tap(0x01);
+    }
+
+    /// Save Item: while LMB is held, on bind press sends Esc, releases the
+    /// held buttons synthetically, then sends Esc again - to stash the held
+    /// item into inventory.
+    ///
+    /// The game MUST see the synthetic release while the menu is open: that
+    /// is what stashes the item instead of dropping it (tune Save Item
+    /// Delay so the menu has time to open). If LMB is held physically
+    /// (finger), a one-shot guard is armed and the mouse hook swallows the
+    /// physical release, so letting go of the finger never drops the item.
+    pub fn save_item(options: AdvancedOptions) {
+        use std::sync::atomic::Ordering;
+        // Drop the Keep Item hold flag first so its keep-alive loop does
+        // not re-press the button right after we release it.
+        crate::state::GLOBAL_STATE
+            .lmb_hold_active
+            .swap(false, Ordering::SeqCst);
+        // Arm the finger-release guard before the first Esc: if the user
+        // holds LMB physically, their release is swallowed once.
+        if crate::state::GLOBAL_STATE.lmb_down.load(Ordering::SeqCst) {
+            crate::state::GLOBAL_STATE
+                .save_item_guard
+                .store(true, Ordering::SeqCst);
+        }
+        send_key_tap(0x01); // Esc: open menu
+        thread::sleep(Duration::from_millis(options.save_item_step_delay_ms));
+        // Logical unclamp: the game sees the buttons go up while the menu
+        // is open, even if the finger is still physically down.
+        send_mouse_hold(DoubleClickButton::Left, false);
+        send_mouse_hold(DoubleClickButton::Right, false);
+        thread::sleep(Duration::from_millis(options.save_item_step_delay_ms));
+        send_key_tap(0x01); // Esc: close menu
     }
 
     pub fn gangsta_grip(digit: u32, options: AdvancedOptions) {
@@ -366,7 +434,6 @@ impl Worker {
     }
 }
 
-// safe cursor move
 pub fn set_cursor_pos_safe(x: i32, y: i32) -> bool {
     const MAX_RETRIES: u32 = 3;
     const RETRY_DELAY_MS: u64 = 5;

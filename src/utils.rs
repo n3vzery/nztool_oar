@@ -53,10 +53,7 @@ impl SimpleLogger {
         let log_dir = std::path::PathBuf::from(appdata).join("nzconfig");
         let _ = std::fs::create_dir_all(&log_dir);
         let log_path = log_dir.join("nztool.log");
-        if let Ok(file) = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log_path)
+        if let Ok(file) = OpenOptions::new().create(true).append(true).open(log_path)
             && let Ok(mut guard) = LOGGER.file.lock()
         {
             *guard = Some(file);

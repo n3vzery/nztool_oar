@@ -1,7 +1,9 @@
 [package]
 name = "nztool_oar"
-version = "3.4.7"
+version = "26.12.1"
 edition = "2024"
+license = "AGPL-3.0-only"
+default-run = "nztool_oar"
 
 [dependencies]
 windows = { version = "0.58", features = [
@@ -14,6 +16,8 @@ windows = { version = "0.58", features = [
     "Win32_System_Threading",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
 ] }
 eframe = "0.29"
 raw-window-handle = "0.6"
@@ -21,9 +25,24 @@ rdev = { version = "0.5", features = ["unstable_grab"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 log = "0.4"
-image = { version = "0.25", default-features = false, features = ["ico", "png"] }
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "gif"] }
 ureq = { version = "2.10", features = ["json"] }
 sha2 = "0.10"
+base64 = "0.22"
+flate2 = "1.1"
+ed25519-dalek = "2.1"
+getrandom = "0.2"
+
+[[bin]]
+name = "nztool_oar"
+path = "src/main.rs"
+
+[[bin]]
+name = "nzlicgen"
+path = "src/bin/nzlicgen.rs"
+# The generator is an owner tool, not part of the app; skip it in `cargo test`.
+test = false
 
 [profile.dev.package."*"]
 opt-level = 3

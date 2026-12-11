@@ -4,3 +4,25 @@
 /scratch
 .agents
 /RELEASE_NOTES_*.md
+dist/
+dist-codeberg/
+*cookies.txt
+GEMINI.md
+.gemini/
+CLAUDE.md
+.claude/
+AGENTS.md
+DESIGN.md
+PRODUCT.md
+taskNztool.txt
+old_nz.ico
+*.7z
+*.exe
+# Owner's offline license private key (exact file, not a *.key glob)
+nzlic-private.key
+# Graphify scan output: regenerable, never committed
+graphify-out/
+# Local release publishing scripts
+scripts/publish_gitlab.py
+scripts/publish_codeberg.py
+build_release.ps1

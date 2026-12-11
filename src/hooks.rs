@@ -5,7 +5,7 @@ use crate::state::{
 use crate::worker::{Worker, WorkerMessage};
 use log::{error, info};
 use rdev::{Event, EventType, Key, grab};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -88,13 +88,29 @@ fn worker_message_for(feature_id: FeatureId, snap: &FeatureSnapshot) -> Option<W
             offset_y: snap.hack_esc_y,
             options: snap.options,
         }),
+        FeatureId::HackingRmbEscMtd => Some(WorkerMessage::HackingRmbEscMtd {
+            x: snap.x,
+            y: snap.y,
+            w: snap.w,
+            h: snap.h,
+            offset_y: snap.hack_esc_y,
+            options: snap.options,
+        }),
+        FeatureId::AutoHacking => Some(WorkerMessage::AutoHacking {
+            x: snap.x,
+            y: snap.y,
+            w: snap.w,
+            h: snap.h,
+            offset_y: snap.hack_esc_y,
+            options: snap.options,
+        }),
         FeatureId::TipsSkip => Some(WorkerMessage::TipsSkip {
             x: snap.x,
             w: snap.w,
             y: snap.y + snap.tips_y,
             options: snap.options,
         }),
-        FeatureId::Restart => Some(WorkerMessage::Restart {
+        FeatureId::Restart | FeatureId::AutoRestart => Some(WorkerMessage::Restart {
             x: snap.x,
             w: snap.w,
             y: snap.y + snap.restart_y,
@@ -102,6 +118,7 @@ fn worker_message_for(feature_id: FeatureId, snap: &FeatureSnapshot) -> Option<W
         }),
         FeatureId::FastLoadout => Some(WorkerMessage::FastLoadout(snap.options)),
         FeatureId::HoldItemBug => Some(WorkerMessage::HoldItemBug(snap.options)),
+        FeatureId::SaveItem => Some(WorkerMessage::SaveItem(snap.options)),
         FeatureId::GangstaGrip => Some(WorkerMessage::GangstaGrip {
             digit: snap.gun_digit,
             options: snap.options,
@@ -177,16 +194,18 @@ fn activate_bound_features(
     consumed
 }
 
-fn has_enabled_binding(bind_key: &BindKey) -> bool {
-    bound_feature_ids(bind_key)
-        .into_iter()
-        .any(is_feature_enabled)
-}
-
 // globals for mouse hook to dispatch xbutton events
 pub static MOUSE_HOOK_TX: OnceLock<mpsc::Sender<WorkerMessage>> = OnceLock::new();
 pub static MOUSE_HOOK_STATE: OnceLock<Arc<Mutex<AppState>>> = OnceLock::new();
 pub static MOUSE_HOOK_INPUT: OnceLock<InputState> = OnceLock::new();
+static MOUSE4_BINDING_ENABLED: AtomicBool = AtomicBool::new(false);
+static MOUSE5_BINDING_ENABLED: AtomicBool = AtomicBool::new(false);
+pub static MOUSE_BIND_TX: OnceLock<mpsc::SyncSender<BindKey>> = OnceLock::new();
+
+pub fn set_mouse_bindings(mouse4_enabled: bool, mouse5_enabled: bool) {
+    MOUSE4_BINDING_ENABLED.store(mouse4_enabled, Ordering::Release);
+    MOUSE5_BINDING_ENABLED.store(mouse5_enabled, Ordering::Release);
+}
 
 /// Low-level mouse hook callback. Must only be registered via `SetWindowsHookExW`.
 ///
@@ -210,25 +229,35 @@ pub unsafe extern "system" fn low_level_mouse_proc(
                     }
                 } else if w_param.0 as u32 == WM_LBUTTONUP {
                     GLOBAL_STATE.lmb_down.store(false, Ordering::SeqCst);
+                    // Save Item one-shot guard: swallow the physical finger
+                    // release once, so letting go of a held LMB does not
+                    // reach the game (the item would drop). Synthetic
+                    // (injected) releases always pass through.
+                    if GLOBAL_STATE.save_item_guard.swap(false, Ordering::SeqCst) {
+                        return LRESULT(1);
+                    }
                 } else if w_param.0 as u32 == 0x020B || w_param.0 as u32 == 0x020C {
                     // WM_XBUTTONDOWN (0x020B) / WM_XBUTTONUP (0x020C) - side mouse buttons
                     let xbutton = (ms_ll.mouseData >> 16) as u16;
-                    let bind_key = if xbutton == 1 {
-                        BindKey::Mouse4
+                    let (bind_key, is_bound) = if xbutton == 1 {
+                        (
+                            BindKey::Mouse4,
+                            MOUSE4_BINDING_ENABLED.load(Ordering::Acquire),
+                        )
                     } else {
-                        BindKey::Mouse5
+                        (
+                            BindKey::Mouse5,
+                            MOUSE5_BINDING_ENABLED.load(Ordering::Acquire),
+                        )
                     };
 
-                    let is_bound = is_game_focused() && has_enabled_binding(&bind_key);
-
-                    if is_bound {
-                        // only dispatch macro on button down, not up
-                        if w_param.0 as u32 == 0x020B {
-                            thread::spawn(move || {
-                                handle_mouse_bind(bind_key);
-                            });
+                    if is_bound && GLOBAL_STATE.cached_focus_value.load(Ordering::Acquire) {
+                        if w_param.0 as u32 == 0x020B
+                            && let Some(tx) = MOUSE_BIND_TX.get()
+                        {
+                            // A full queue drops bursts instead of delaying the Windows hook.
+                            let _ = tx.try_send(bind_key);
                         }
-                        // block the event from reaching the game
                         return LRESULT(1);
                     }
                 }
@@ -292,6 +321,8 @@ pub unsafe extern "system" fn low_level_keyboard_proc(
                     w_param.0 as u32 == WM_KEYDOWN || w_param.0 as u32 == WM_SYSKEYDOWN;
                 let is_key_up = w_param.0 as u32 == WM_KEYUP || w_param.0 as u32 == WM_SYSKEYUP;
 
+                // VK_ESCAPE = 0x1B. Pause: no signal handling, timer runs through pause (spec).
+
                 // VK_SPACE = 0x20
                 if kb_ll.vkCode == 0x20 {
                     if is_key_down {
@@ -342,6 +373,17 @@ pub unsafe extern "system" fn low_level_keyboard_proc(
     unsafe { CallNextHookEx(HHOOK::default(), n_code, w_param, l_param) }
 }
 
+/// Poll rate while a macro can actually act; honors the user setting.
+fn active_poll_interval() -> Duration {
+    Duration::from_millis(GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst).max(1))
+}
+
+/// Poll rate while no macro can act: enough for a quick focus/enable response,
+/// but only 20 wake-ups per second instead of one per millisecond.
+fn idle_poll_interval() -> Duration {
+    Duration::from_millis(50)
+}
+
 pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputState) {
     let input_mouse = input_state.clone();
     let input_keyboard = input_state.clone();
@@ -350,64 +392,65 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
     let input_hotkey = input_state.clone();
     let input_mod_poll = input_state.clone();
 
-    // Create worker channel early so all threads can access it
     let (worker_tx, worker_rx) = mpsc::channel::<WorkerMessage>();
+    let (mouse_bind_tx, mouse_bind_rx) = mpsc::sync_channel::<BindKey>(32);
     let worker_tx_mod = worker_tx.clone();
     let worker_tx_hk = worker_tx.clone();
 
-    // store refs for the mouse hook to use
     let _ = MOUSE_HOOK_TX.set(worker_tx.clone());
     let _ = MOUSE_HOOK_STATE.set(state.clone());
     let _ = MOUSE_HOOK_INPUT.set(input_state.clone());
+    let _ = MOUSE_BIND_TX.set(mouse_bind_tx);
 
-    // Start the real mouse listener in a separate thread with a message loop
     thread::spawn(move || {
-        unsafe {
-            // Store current thread ID for clean shutdown
-            input_mouse
-                .set_mouse_hook_thread_id(windows::Win32::System::Threading::GetCurrentThreadId());
-
-            let hook = match SetWindowsHookExW(
-                WH_MOUSE_LL,
-                Some(low_level_mouse_proc),
-                HINSTANCE::default(),
-                0,
-            ) {
-                Ok(h) => h,
-                Err(e) => {
-                    error!("SetWindowsHookExW failed for mouse hook: {:?}", e);
-                    return;
-                }
-            };
-            let mut msg = MSG::default();
-            loop {
-                // Check shutdown flag before blocking on GetMessageW
-                if GLOBAL_STATE.rdev_shutdown.load(Ordering::SeqCst) {
-                    break;
-                }
-
-                match GetMessageW(&mut msg, HWND::default(), 0, 0) {
-                    BOOL(0) => break, // WM_QUIT received
-                    BOOL(-1) => {
-                        error!("GetMessageW failed in mouse hook");
-                        break;
-                    }
-                    _ => {
-                        let _ = TranslateMessage(&msg);
-                        DispatchMessageW(&msg);
-                    }
-                }
-            }
-            if UnhookWindowsHookEx(hook).is_err() {
-                error!("UnhookWindowsHookEx failed for mouse hook");
-            }
+        while let Ok(bind_key) = mouse_bind_rx.recv() {
+            handle_mouse_bind(bind_key);
         }
     });
 
-    // Start the keyboard hook in a separate thread with a message loop
+    // WH_MOUSE_LL requires a dedicated thread with an active GetMessageW loop
+    thread::spawn(move || unsafe {
+        input_mouse
+            .set_mouse_hook_thread_id(windows::Win32::System::Threading::GetCurrentThreadId());
+
+        let hook = match SetWindowsHookExW(
+            WH_MOUSE_LL,
+            Some(low_level_mouse_proc),
+            HINSTANCE::default(),
+            0,
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                error!("SetWindowsHookExW failed for mouse hook: {:?}", e);
+                return;
+            }
+        };
+        let mut msg = MSG::default();
+        loop {
+            if GLOBAL_STATE.rdev_shutdown.load(Ordering::SeqCst) {
+                break;
+            }
+
+            match GetMessageW(&mut msg, HWND::default(), 0, 0) {
+                BOOL(0) => break,
+                BOOL(-1) => {
+                    error!("GetMessageW failed in mouse hook");
+                    break;
+                }
+                _ => {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        }
+        if UnhookWindowsHookEx(hook).is_err() {
+            error!("UnhookWindowsHookEx failed for mouse hook");
+        }
+    });
+
+    // low-level keyboard hook requires a message pump as well
     thread::spawn(move || {
         unsafe {
-            // Store current thread ID for clean shutdown
             input_keyboard.set_keyboard_hook_thread_id(
                 windows::Win32::System::Threading::GetCurrentThreadId(),
             );
@@ -454,19 +497,21 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
         loop {
             let bhop_enabled = input_bhop.is_bhop_active();
             let all_disabled = input_bhop.are_all_macros_disabled();
+            let active = bhop_enabled && !all_disabled && is_game_focused();
 
-            if bhop_enabled && is_game_focused() && !all_disabled {
+            if active {
                 if input_bhop.is_space_down() {
                     crate::worker::send_key_tap(0x39); // Space key
-                    let tap_interval = GLOBAL_STATE.bhop_tap_interval_ms.load(Ordering::SeqCst);
+                    let tap_interval = GLOBAL_STATE
+                        .bhop_tap_interval_ms
+                        .load(Ordering::SeqCst)
+                        .max(1);
                     thread::sleep(Duration::from_millis(tap_interval));
                 } else {
-                    let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                    thread::sleep(Duration::from_millis(poll_interval));
+                    thread::sleep(active_poll_interval());
                 }
             } else {
-                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                thread::sleep(Duration::from_millis(poll_interval));
+                thread::sleep(idle_poll_interval());
             }
         }
     });
@@ -479,18 +524,15 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             let shift_down = input_mod_poll.is_shift_down();
             let all_disabled = input_mod_poll.are_all_macros_disabled();
 
-            if is_game_focused()
-                && !all_disabled
-                && shift_down
-                && !prev_shift
-            {
-                let is_shift_toggle_bound_and_enabled = [Key::ShiftLeft, Key::ShiftRight]
-                    .iter()
-                    .any(|&shift_key| {
+            let active = !all_disabled && is_game_focused();
+            if active && shift_down && !prev_shift {
+                let is_shift_toggle_bound_and_enabled =
+                    [Key::ShiftLeft, Key::ShiftRight].iter().any(|&shift_key| {
                         bound_feature_ids(&BindKey::Keyboard(shift_key))
                             .iter()
                             .any(|&feature_id| {
-                                feature_id == FeatureId::ShiftToggle && is_feature_enabled(feature_id)
+                                feature_id == FeatureId::ShiftToggle
+                                    && is_feature_enabled(feature_id)
                             })
                     });
                 if is_shift_toggle_bound_and_enabled {
@@ -499,8 +541,11 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
             }
 
             prev_shift = shift_down;
-            let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-            thread::sleep(Duration::from_millis(poll_interval));
+            thread::sleep(if active {
+                active_poll_interval()
+            } else {
+                idle_poll_interval()
+            });
         }
     });
 
@@ -510,8 +555,9 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 .load(Ordering::SeqCst);
             let active = input_ac.is_autoclicker_active();
             let all_disabled = input_ac.are_all_macros_disabled();
+            let active = active && enabled && !all_disabled && is_game_focused();
 
-            if active && enabled && is_game_focused() && !all_disabled {
+            if active {
                 if input_ac.is_lmb_down() {
                     let mode_keyboard = GLOBAL_STATE
                         .autoclicker_mode_keyboard
@@ -536,20 +582,21 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                     if delay_ms > 0 {
                         thread::sleep(Duration::from_millis(delay_ms as u64));
                     } else {
-                        thread::yield_now();
+                        // Delay 0 used to busy-spin on `yield_now()`: one core at
+                        // 100% plus a SendInput flood (tens of thousands of
+                        // clicks/sec) that lagged the whole PC. Floor at 1ms:
+                        // still ~1000 clicks/sec max, but yields the CPU.
+                        thread::sleep(Duration::from_millis(1));
                     }
                 } else {
-                    let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                    thread::sleep(Duration::from_millis(poll_interval));
+                    thread::sleep(active_poll_interval());
                 }
             } else {
-                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                thread::sleep(Duration::from_millis(poll_interval));
+                thread::sleep(idle_poll_interval());
             }
         }
     });
 
-    // LMB Hold Toggle worker thread
     let input_lmb_hold = input_state.clone();
     thread::spawn(move || {
         let mut was_active_and_focused = false;
@@ -569,26 +616,35 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 } else {
                     DoubleClickButton::Left
                 };
-                if was_active_and_focused && held_button != hold_button {
+                let button_changed = was_active_and_focused && held_button != hold_button;
+                if button_changed {
                     crate::worker::send_mouse_hold(held_button, false);
                 }
+                // Send DOWN every iteration: the game picks up items on
+                // a fresh press edge, so continuous re-pressing is what
+                // grabs items while sprinting. Never sending UP keeps the
+                // hold active (nothing drops). The sleep interval equals
+                // keep_item_repress_ms (default 5ms = 200 presses/sec):
+                // reliable like v2.5.0 (1000/sec) but far less SendInput
+                // traffic.
                 crate::worker::send_mouse_hold(hold_button, true);
                 held_button = hold_button;
                 was_active_and_focused = true;
-                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                thread::sleep(Duration::from_millis(poll_interval));
+                let repress_ms = GLOBAL_STATE
+                    .keep_item_repress_ms
+                    .load(Ordering::SeqCst)
+                    .max(2);
+                thread::sleep(Duration::from_millis(repress_ms));
             } else {
                 if was_active_and_focused {
                     crate::worker::send_mouse_hold(held_button, false);
                     was_active_and_focused = false;
                 }
-                let poll_interval = GLOBAL_STATE.poll_interval_ms.load(Ordering::SeqCst);
-                thread::sleep(Duration::from_millis(poll_interval));
+                thread::sleep(idle_poll_interval());
             }
         }
     });
 
-    // Worker thread for feature execution
     let worker_state = state.clone();
     thread::spawn(move || {
         while let Ok(msg) = worker_rx.recv() {
@@ -631,6 +687,26 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 } => {
                     Worker::hacking_esc_mtd(x, y, w, h, offset_y, options);
                 }
+                WorkerMessage::HackingRmbEscMtd {
+                    x,
+                    y,
+                    w,
+                    h,
+                    offset_y,
+                    options,
+                } => {
+                    Worker::hacking_rmb_esc_mtd(x, y, w, h, offset_y, options);
+                }
+                WorkerMessage::AutoHacking {
+                    x,
+                    y,
+                    w,
+                    h,
+                    offset_y,
+                    options,
+                } => {
+                    Worker::auto_hacking(x, y, w, h, offset_y, options);
+                }
                 WorkerMessage::TipsSkip { x, w, y, options } => {
                     Worker::tips_skip(x, w, y, options);
                 }
@@ -642,6 +718,9 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 }
                 WorkerMessage::HoldItemBug(options) => {
                     Worker::hold_item_bug(options);
+                }
+                WorkerMessage::SaveItem(options) => {
+                    Worker::save_item(options);
                 }
                 WorkerMessage::GangstaGrip { digit, options } => {
                     Worker::gangsta_grip(digit, options);
@@ -660,12 +739,10 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
     let state_clone_hk = state.clone();
     thread::spawn(move || {
         let callback = move |event: Event| {
-            // Gracefully shut down if requested
             if GLOBAL_STATE.rdev_shutdown.load(Ordering::SeqCst) {
                 return None;
             }
 
-            // If it's a mouse event, just let it pass through to the system
             if let EventType::ButtonRelease(_)
             | EventType::MouseMove { .. }
             | EventType::Wheel { .. } = event.event_type
@@ -682,7 +759,6 @@ pub fn start_hotkey_listener(state: Arc<Mutex<AppState>>, input_state: InputStat
                 return Some(event);
             }
 
-            // Check if game is focused before handling hotkeys
             if !is_game_focused() {
                 return Some(event);
             }

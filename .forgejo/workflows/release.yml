@@ -1,0 +1,78 @@
+# Codeberg hosted runners are Linux-only (no Windows).
+# Cross-build Windows MSVC target via cargo-xwin.
+# Labels: https://codeberg.org/actions/meta
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: codeberg-medium
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install clang (needed by cargo-xwin for ring)
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang lld llvm
+          which clang-cl lld-link llvm-ar
+
+      - name: Install Rust + cargo-xwin
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          source "$HOME/.cargo/env"
+          rustup target add x86_64-pc-windows-msvc
+          cargo install cargo-xwin --locked
+
+      - name: Build Windows release
+        run: |
+          source "$HOME/.cargo/env"
+          cargo xwin build --release --target x86_64-pc-windows-msvc
+          mkdir -p dist
+          cp target/x86_64-pc-windows-msvc/release/nztool_oar.exe dist/
+          sha256sum dist/nztool_oar.exe | awk '{print $1}' | tr -d '\n' > dist/nztool_oar.exe.sha256
+          ls -la dist/
+
+      - name: Attach assets to Codeberg release
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          API="https://codeberg.org/api/v1"
+          REPO="${{ github.repository }}"
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(grep -m1 '^version' Cargo.toml | sed 's/.*"\(.*\)"/\1/')"
+          fi
+          code=$(curl -sS -o /tmp/rel.json -w "%{http_code}" \
+            -H "Authorization: token ${TOKEN}" \
+            "$API/repos/${REPO}/releases/tags/${TAG}")
+          if [[ "$code" == "404" ]]; then
+            curl -sS -X POST -H "Authorization: token ${TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"tag_name\":\"${TAG}\",\"name\":\"${TAG}\",\"body\":\"Automated Codeberg build\"}" \
+              "$API/repos/${REPO}/releases" > /tmp/rel.json
+          fi
+          RID=$(python3 -c "import json; print(json.load(open('/tmp/rel.json'))['id'])")
+          for f in dist/*; do
+            name=$(basename "$f")
+            # replace existing asset
+            AID=$(python3 -c "import json; rel=json.load(open('/tmp/rel.json')); print(next((a['id'] for a in (rel.get('assets') or []) if a.get('name')=='$name'), ''))")
+            if [ -n "$AID" ]; then
+              curl -sS -X DELETE -H "Authorization: token ${TOKEN}" \
+                "$API/repos/${REPO}/releases/assets/${AID}" || true
+            fi
+            curl -sS -X POST \
+              -H "Authorization: token ${TOKEN}" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$f" \
+              "$API/repos/${REPO}/releases/${RID}/assets?name=${name}" \
+              | python3 -c "import sys,json; r=json.load(sys.stdin); print(r.get('browser_download_url') or r)"
+          done

@@ -1,0 +1,16 @@
+# Graphify scan exclusions (gitignore syntax).
+# Source and knowledge/ stay indexed; only build output and vendored tool bundles
+# are skipped.
+
+# Rust / packaging build output
+/target/
+/dist/
+/dist-codeberg/
+/build/
+/out/
+
+# Vendored third-party skill scripts (not this repo's code)
+/.github/skills/
+
+# Graphify's own generated output
+/graphify-out/

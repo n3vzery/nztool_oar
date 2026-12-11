@@ -1,9 +1,13 @@
+use crate::channel::Mirror;
 use crate::features::{
     BindKey, ConfigKey, DoubleClickButton, Feature, FeatureId, SerializableFeature,
 };
-use log::{error, warn};
+use crate::license::{MachineId, Role};
+use crate::preset_code::PresetCodeV1;
+use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use windows::Win32::Foundation::*;
@@ -11,7 +15,6 @@ use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-// global state
 pub struct GlobalInputState {
     pub lmb_down: AtomicBool,
     pub space_down: AtomicBool,
@@ -27,6 +30,7 @@ pub struct GlobalInputState {
     pub cached_focus_value: AtomicBool,
     pub rdev_shutdown: AtomicBool,
     pub lmb_hold_active: AtomicBool,
+    pub save_item_guard: AtomicBool,
     pub click_debug_enabled: AtomicBool,
     pub all_macros_disabled: AtomicBool,
     pub trust_mode: AtomicBool,
@@ -37,6 +41,7 @@ pub struct GlobalInputState {
     pub autoclicker_mode_keyboard: AtomicBool,
     pub autoclicker_key_scancode: AtomicU32,
     pub keep_item_button_right: AtomicBool,
+    pub keep_item_repress_ms: AtomicU64,
     pub bhop_tap_interval_ms: AtomicU64,
     pub poll_interval_ms: AtomicU64,
     pub focus_cache_ttl_ms: AtomicU64,
@@ -67,6 +72,7 @@ impl GlobalInputState {
             cached_focus_value: AtomicBool::new(false),
             rdev_shutdown: AtomicBool::new(false),
             lmb_hold_active: AtomicBool::new(false),
+            save_item_guard: AtomicBool::new(false),
             click_debug_enabled: AtomicBool::new(false),
             all_macros_disabled: AtomicBool::new(false),
             trust_mode: AtomicBool::new(true),
@@ -110,6 +116,7 @@ impl GlobalInputState {
             autoclicker_mode_keyboard: AtomicBool::new(false),
             autoclicker_key_scancode: AtomicU32::new(0x12),
             keep_item_button_right: AtomicBool::new(false),
+            keep_item_repress_ms: AtomicU64::new(5),
             bhop_tap_interval_ms: AtomicU64::new(3),
             poll_interval_ms: AtomicU64::new(1),
             focus_cache_ttl_ms: AtomicU64::new(100),
@@ -330,6 +337,8 @@ pub struct AdvancedOptions {
     pub double_click_count: u32,
     #[serde(default = "default_keep_item_button")]
     pub keep_item_button: DoubleClickButton,
+    #[serde(default = "default_keep_item_repress_ms")]
+    pub keep_item_repress_ms: u64,
     #[serde(default = "default_bhop_tap_interval_ms")]
     pub bhop_tap_interval_ms: u64,
     #[serde(default = "default_poll_interval_ms")]
@@ -352,6 +361,8 @@ pub struct AdvancedOptions {
     pub fast_loadout_click_pre_delay_ms: u64,
     #[serde(default = "default_hold_item_tap_delay_ms")]
     pub hold_item_tap_delay_ms: u64,
+    #[serde(default = "default_save_item_step_delay_ms")]
+    pub save_item_step_delay_ms: u64,
     #[serde(default = "default_gangsta_grip_step_delay_ms")]
     pub gangsta_grip_step_delay_ms: u64,
     #[serde(default = "default_restart_key_delay_ms")]
@@ -362,6 +373,8 @@ pub struct AdvancedOptions {
     pub navigation_block_input: bool,
     #[serde(default = "default_focus_cache_ttl_ms")]
     pub focus_cache_ttl_ms: u64,
+    #[serde(default = "default_auto_hack_settle_delay_ms")]
+    pub auto_hack_settle_delay_ms: u64,
 }
 
 impl Default for AdvancedOptions {
@@ -373,6 +386,7 @@ impl Default for AdvancedOptions {
             double_click_delay_ms: default_double_click_delay_ms(),
             double_click_count: default_double_click_count(),
             keep_item_button: default_keep_item_button(),
+            keep_item_repress_ms: default_keep_item_repress_ms(),
             bhop_tap_interval_ms: default_bhop_tap_interval_ms(),
             poll_interval_ms: default_poll_interval_ms(),
             no_fall_damage_delay_ms: default_no_fall_damage_delay_ms(),
@@ -384,11 +398,48 @@ impl Default for AdvancedOptions {
             fast_loadout_wheel_delta: default_fast_loadout_wheel_delta(),
             fast_loadout_click_pre_delay_ms: default_fast_loadout_click_pre_delay_ms(),
             hold_item_tap_delay_ms: default_hold_item_tap_delay_ms(),
+            save_item_step_delay_ms: default_save_item_step_delay_ms(),
             gangsta_grip_step_delay_ms: default_gangsta_grip_step_delay_ms(),
             restart_key_delay_ms: default_restart_key_delay_ms(),
             restart_settle_delay_ms: default_restart_settle_delay_ms(),
             navigation_block_input: default_navigation_block_input(),
             focus_cache_ttl_ms: default_focus_cache_ttl_ms(),
+            auto_hack_settle_delay_ms: default_auto_hack_settle_delay_ms(),
+        }
+    }
+}
+
+impl AdvancedOptions {
+    /// Clamp values to the ranges the UI can display. This deliberately does
+    /// not apply the legacy keep-item migration: saved presets and imported
+    /// codes must retain their chosen 50 ms value.
+    fn clamp_to_ui_ranges(&mut self) {
+        self.hacking_delay_ms = self.hacking_delay_ms.min(250);
+        self.hacking_postmessage_count = self.hacking_postmessage_count.clamp(1, 500);
+        self.hacking_esc_double_tap_delay_ms = self.hacking_esc_double_tap_delay_ms.min(250);
+        self.double_click_delay_ms = self.double_click_delay_ms.min(500);
+        self.double_click_count = self.double_click_count.clamp(2, 10);
+        self.keep_item_repress_ms = self.keep_item_repress_ms.clamp(2, 500);
+        self.bhop_tap_interval_ms = self.bhop_tap_interval_ms.clamp(1, 100);
+        self.poll_interval_ms = self.poll_interval_ms.clamp(1, 100);
+        self.no_fall_damage_delay_ms = self.no_fall_damage_delay_ms.min(500);
+        self.quick_exit_delay_ms = self.quick_exit_delay_ms.min(500);
+        self.fast_loadout_wheel_delta = self.fast_loadout_wheel_delta.clamp(-960, 960);
+        self.fast_loadout_click_pre_delay_ms = self.fast_loadout_click_pre_delay_ms.min(500);
+        self.hold_item_tap_delay_ms = self.hold_item_tap_delay_ms.min(250);
+        self.save_item_step_delay_ms = self.save_item_step_delay_ms.min(500);
+        self.gangsta_grip_step_delay_ms = self.gangsta_grip_step_delay_ms.min(250);
+        self.restart_key_delay_ms = self.restart_key_delay_ms.min(500);
+        self.restart_settle_delay_ms = self.restart_settle_delay_ms.min(500);
+        self.focus_cache_ttl_ms = self.focus_cache_ttl_ms.min(1_000);
+        self.auto_hack_settle_delay_ms = self.auto_hack_settle_delay_ms.min(500);
+    }
+
+    /// One-time migration for settings saved by v3.7.1-v3.9.0, where 50 ms was
+    /// the old default. Preset files must not use this.
+    fn migrate_legacy_keep_item_delay(&mut self) {
+        if self.keep_item_repress_ms >= 50 {
+            self.keep_item_repress_ms = default_keep_item_repress_ms();
         }
     }
 }
@@ -406,6 +457,8 @@ impl std::fmt::Display for AutoClickerMode {
 pub enum ThemePreset {
     #[default]
     Default,
+    /// Colors derived from the user's background picture (see `bg_theme`).
+    FromBackground,
     Lime,
     Gruvbox,
     Amber,
@@ -435,12 +488,21 @@ pub enum ThemePreset {
     MidnightFrost,
     NightOwl,
     Iceberg,
+    Ubuntu,
+    Mint,
+    Fedora,
+    Debian,
+    Arch,
+    Paper,
+    Snow,
+    Sage,
     Custom,
 }
 
 impl ThemePreset {
-    pub const ALL: [ThemePreset; 30] = [
+    pub const ALL: [ThemePreset; 39] = [
         ThemePreset::Default,
+        ThemePreset::FromBackground,
         ThemePreset::Lime,
         ThemePreset::Gruvbox,
         ThemePreset::Amber,
@@ -469,14 +531,41 @@ impl ThemePreset {
         ThemePreset::MidnightFrost,
         ThemePreset::NightOwl,
         ThemePreset::Iceberg,
+        ThemePreset::Ubuntu,
+        ThemePreset::Mint,
+        ThemePreset::Fedora,
+        ThemePreset::Debian,
+        ThemePreset::Arch,
+        ThemePreset::Paper,
+        ThemePreset::Snow,
+        ThemePreset::Sage,
         ThemePreset::Custom,
     ];
+
+    /// All presets for the dropdown: Default first, From Background second,
+    /// Custom last, everything else alphabetical by display name.
+    pub fn all_sorted() -> Vec<ThemePreset> {
+        let mut presets = Self::ALL.to_vec();
+        presets.sort_by(|a, b| {
+            fn rank(p: &ThemePreset) -> (u8, String) {
+                match p {
+                    ThemePreset::Default => (0, String::new()),
+                    ThemePreset::FromBackground => (1, String::new()),
+                    ThemePreset::Custom => (3, String::new()),
+                    _ => (2, p.to_string()),
+                }
+            }
+            rank(a).cmp(&rank(b))
+        });
+        presets
+    }
 }
 
 impl std::fmt::Display for ThemePreset {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ThemePreset::Default => write!(f, "Default"),
+            ThemePreset::FromBackground => write!(f, "From Background"),
             ThemePreset::Lime => write!(f, "Lime"),
             ThemePreset::Gruvbox => write!(f, "Gruvbox"),
             ThemePreset::Amber => write!(f, "Amber"),
@@ -505,12 +594,20 @@ impl std::fmt::Display for ThemePreset {
             ThemePreset::MidnightFrost => write!(f, "Midnight Frost"),
             ThemePreset::NightOwl => write!(f, "Night Owl"),
             ThemePreset::Iceberg => write!(f, "Iceberg"),
+            ThemePreset::Ubuntu => write!(f, "Ubuntu"),
+            ThemePreset::Mint => write!(f, "Mint"),
+            ThemePreset::Fedora => write!(f, "Fedora"),
+            ThemePreset::Debian => write!(f, "Debian"),
+            ThemePreset::Arch => write!(f, "Arch"),
+            ThemePreset::Paper => write!(f, "Paper"),
+            ThemePreset::Snow => write!(f, "Snow"),
+            ThemePreset::Sage => write!(f, "Sage"),
             ThemePreset::Custom => write!(f, "Custom"),
         }
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct ThemeConfig {
     #[serde(default)]
     pub preset: ThemePreset,
@@ -528,6 +625,31 @@ pub struct ThemeConfig {
     pub custom_text: [u8; 3],
     #[serde(default = "default_theme_muted")]
     pub custom_muted: [u8; 3],
+    /// Absolute path to a background picture (png/jpg/gif). Empty = no picture.
+    #[serde(default)]
+    pub background_image_path: String,
+    /// Wallpaper opacity (0.1..=1.0).
+    #[serde(default = "default_background_image_opacity")]
+    pub background_image_opacity: f32,
+    /// GIF keeps animating while minimized/unfocused. Default pauses.
+    #[serde(default)]
+    pub background_gif_always_animate: bool,
+    /// Section card opacity (0.1..=1.0). Lower it to see the wallpaper through the blocks.
+    #[serde(default = "default_card_opacity")]
+    pub card_opacity: f32,
+    /// Palette generated from the background picture for
+    /// [`ThemePreset::FromBackground`]. Kept in the config so the generated
+    /// theme survives a restart without decoding the picture again.
+    #[serde(default)]
+    pub generated_palette: crate::bg_theme::ThemePalette,
+}
+
+fn default_card_opacity() -> f32 {
+    1.0
+}
+
+fn default_background_image_opacity() -> f32 {
+    0.85
 }
 
 impl Default for ThemeConfig {
@@ -541,11 +663,20 @@ impl Default for ThemeConfig {
             custom_accent: default_theme_accent(),
             custom_text: default_theme_text(),
             custom_muted: default_theme_muted(),
+            background_image_path: String::new(),
+            background_image_opacity: default_background_image_opacity(),
+            background_gif_always_animate: false,
+            card_opacity: default_card_opacity(),
+            generated_palette: crate::bg_theme::ThemePalette::DEFAULT,
         }
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+/// Incremented when saved settings need a one-time migration.
+/// 1 = v26.11.0: existing users switch their update mirror to Auto.
+pub const SETTINGS_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct SerializableConfig {
     pub monitor_id: String,
     pub features: Vec<SerializableFeature>,
@@ -581,6 +712,134 @@ pub struct SerializableConfig {
     pub advanced_options: AdvancedOptions,
     #[serde(default)]
     pub theme: ThemeConfig,
+    #[serde(default)]
+    pub custom_obs_path: Option<String>,
+    #[serde(default)]
+    pub auto_timer_enabled: bool,
+    #[serde(default = "default_trust_mode")]
+    pub timer_sound_enabled: bool,
+    #[serde(default = "default_target_time")]
+    pub target_time_seconds: f32,
+    #[serde(default = "default_timer_start_delay")]
+    pub timer_start_delay_ms: u32,
+    #[serde(default)]
+    pub best_time_seconds: Option<f32>,
+    #[serde(default)]
+    pub custom_success_sound: Option<String>,
+    #[serde(default)]
+    pub custom_fail_sound: Option<String>,
+    #[serde(default)]
+    pub always_on_top: bool,
+    #[serde(default)]
+    pub topmost_over_everything: bool,
+    #[serde(default)]
+    pub overlay_enabled: bool,
+    #[serde(default)]
+    pub overlay_position: u8,
+    #[serde(default = "default_rodman_flasks")]
+    pub rodman_flasks_enabled: bool,
+    #[serde(default = "default_discord_presence")]
+    pub discord_presence_enabled: bool,
+    /// Machine-local offline license code. Deliberately absent from preset
+    /// codes: `preset_code.rs` builds its payload from explicit fields, so
+    /// this one never leaves the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_code: Option<String>,
+    #[serde(default)]
+    pub mirror: Mirror,
+    #[serde(default)]
+    pub settings_version: u32,
+}
+
+impl Default for SerializableConfig {
+    fn default() -> Self {
+        Self {
+            monitor_id: "1".to_string(),
+            features: Vec::new(),
+            auto_clicker_delay: 6,
+            auto_clicker_method: ClickMethod::default(),
+            auto_clicker_click_count: 1,
+            auto_clicker_mode: AutoClickerMode::default(),
+            auto_clicker_key: ConfigKey::KeyE,
+            position_x: 0,
+            position_y: 0,
+            tips_skip_y_offset: default_tips_skip_y(),
+            restart_y_offset: default_restart_y(),
+            hacking_y_offset: default_hacking_y(),
+            hacking2_y_offset: default_hacking2_y(),
+            hacking_esc_y_offset: default_hacking_esc_y(),
+            gun_tool_digit: default_gun_tool_digit(),
+            double_click_button: default_double_click_button(),
+            trust_mode: default_trust_mode(),
+            allow_duplicate_binds: false,
+            advanced_options: AdvancedOptions::default(),
+            theme: ThemeConfig::default(),
+            custom_obs_path: None,
+            auto_timer_enabled: false,
+            timer_sound_enabled: default_trust_mode(),
+            target_time_seconds: default_target_time(),
+            timer_start_delay_ms: default_timer_start_delay(),
+            best_time_seconds: None,
+            custom_success_sound: None,
+            custom_fail_sound: None,
+            always_on_top: false,
+            topmost_over_everything: false,
+            overlay_enabled: false,
+            overlay_position: 0,
+            rodman_flasks_enabled: default_rodman_flasks(),
+            discord_presence_enabled: true,
+            license_code: None,
+            mirror: Mirror::default(),
+            settings_version: SETTINGS_VERSION,
+        }
+    }
+}
+
+/// Apply pending settings migrations exactly once.
+/// Returns true when the config changed and needs to be persisted.
+fn apply_settings_migration(config: &mut SerializableConfig) -> bool {
+    if config.settings_version >= SETTINGS_VERSION {
+        return false;
+    }
+    config.mirror = Mirror::Auto;
+    config.settings_version = SETTINGS_VERSION;
+    true
+}
+
+/// Parse a saved config, converting mirror values removed from the enum.
+/// Migrates pre-removal configs that still store GitFlic to Auto; the flag
+/// tells callers to persist the fixed config.
+fn parse_saved_config(
+    json: &str,
+) -> Result<(SerializableConfig, bool), Box<dyn std::error::Error>> {
+    let mut value: serde_json::Value = serde_json::from_str(json)?;
+    let legacy_gitflic = value
+        .get("mirror")
+        .and_then(|mirror| mirror.as_str())
+        .is_some_and(|mirror| mirror.eq_ignore_ascii_case("gitflic"));
+    if legacy_gitflic && let Some(object) = value.as_object_mut() {
+        object.insert(
+            "mirror".to_string(),
+            serde_json::Value::String("Auto".to_string()),
+        );
+    }
+    Ok((serde_json::from_value(value)?, legacy_gitflic))
+}
+
+fn default_rodman_flasks() -> bool {
+    true
+}
+
+fn default_discord_presence() -> bool {
+    true
+}
+
+fn default_target_time() -> f32 {
+    60.0
+}
+
+fn default_timer_start_delay() -> u32 {
+    0
 }
 
 fn default_theme_background() -> [u8; 3] {
@@ -689,6 +948,12 @@ fn default_fast_loadout_click_pre_delay_ms() -> u64 {
 fn default_hold_item_tap_delay_ms() -> u64 {
     1
 }
+fn default_save_item_step_delay_ms() -> u64 {
+    25
+}
+fn default_keep_item_repress_ms() -> u64 {
+    5
+}
 fn default_gangsta_grip_step_delay_ms() -> u64 {
     0
 }
@@ -703,6 +968,9 @@ fn default_navigation_block_input() -> bool {
 }
 fn default_focus_cache_ttl_ms() -> u64 {
     100
+}
+fn default_auto_hack_settle_delay_ms() -> u64 {
+    60
 }
 
 pub struct AppState {
@@ -735,6 +1003,31 @@ pub struct AppState {
     pub allow_duplicate_binds: bool,
     pub advanced_options: AdvancedOptions,
     pub theme: ThemeConfig,
+    pub custom_obs_path: Option<String>,
+    pub auto_timer_enabled: bool,
+    pub timer_sound_enabled: bool,
+    pub target_time_seconds: f32,
+    pub timer_start_delay_ms: u32,
+    pub best_time_seconds: Option<f32>,
+    pub custom_success_sound: Option<String>,
+    pub custom_fail_sound: Option<String>,
+    pub always_on_top: bool,
+    pub topmost_over_everything: bool,
+    pub overlay_enabled: bool,
+    pub overlay_position: u8,
+    pub rodman_flasks_enabled: bool,
+    pub discord_presence_enabled: bool,
+    pub mirror: Mirror,
+    /// Stored license code exactly as applied; `None` means no code.
+    pub license_code: Option<String>,
+    /// Role the stored code grants right now (`User` when absent or invalid).
+    pub license_role: Role,
+    /// Expiry of the stored code in Unix seconds, when it has one.
+    pub license_expires: Option<i64>,
+    /// A code is stored but no longer verifies (wrong machine, expired, corrupt).
+    pub license_invalid: bool,
+    /// This machine's hardware ID; `None` when the registry read failed.
+    pub hwid: Option<MachineId>,
 }
 
 pub fn get_config_path() -> std::path::PathBuf {
@@ -754,7 +1047,9 @@ pub fn get_presets_dir() -> std::path::PathBuf {
 pub fn sanitize_preset_name(name: &str) -> Option<String> {
     let cleaned: String = name
         .chars()
-        .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
+        .filter(|c| {
+            c.is_alphanumeric() || *c == '_' || *c == '-' || *c == ' ' || *c == '(' || *c == ')'
+        })
         .collect();
     let cleaned = cleaned.trim().to_string();
     if cleaned.is_empty() {
@@ -762,6 +1057,71 @@ pub fn sanitize_preset_name(name: &str) -> Option<String> {
     } else {
         Some(cleaned)
     }
+}
+
+fn read_preset_config(
+    presets_dir: &std::path::Path,
+    name: &str,
+) -> Result<SerializableConfig, Box<dyn std::error::Error>> {
+    let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
+    let path = presets_dir.join(format!("{}.json", clean_name));
+    if !path.exists() {
+        return Err("Preset file does not exist".into());
+    }
+    let json = std::fs::read_to_string(&path)?;
+    let (config, _) = parse_saved_config(&json)?;
+    Ok(config)
+}
+
+fn write_preset_json(
+    presets_dir: &std::path::Path,
+    name: &str,
+    config: &SerializableConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = presets_dir.join(format!("{}.json", name));
+    let json = serde_json::to_string_pretty(config)?;
+    std::fs::write(path, json)?;
+    Ok(())
+}
+
+/// Write a newly imported preset under its requested name without ever
+/// replacing an existing file. Collisions get "(2)", "(3)", and so on.
+fn write_imported_preset(
+    presets_dir: &std::path::Path,
+    config: &SerializableConfig,
+    requested_name: &str,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let base_name = sanitize_preset_name(requested_name).ok_or("Invalid preset name")?;
+    std::fs::create_dir_all(presets_dir)?;
+    for index in 1..=10_000u32 {
+        let name = if index == 1 {
+            base_name.clone()
+        } else {
+            format!("{base_name} ({index})")
+        };
+        let path = presets_dir.join(format!("{}.json", name));
+        let mut file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if let Err(error) = serde_json::to_writer_pretty(&mut file, config) {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(error.into());
+        }
+        if let Err(error) = file.flush() {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(error.into());
+        }
+        return Ok(name);
+    }
+    Err("Could not find an unused name for the imported preset".into())
 }
 
 impl Default for AppState {
@@ -787,24 +1147,20 @@ impl AppState {
         }
     }
 
-    pub fn save_config(&self) -> Result<(), Box<dyn std::error::Error>> {
-        let config_path = get_config_path();
-        if let Some(parent) = config_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let features: Vec<SerializableFeature> = self
-            .features
-            .iter()
-            .map(|f| SerializableFeature {
-                id: f.id,
-                bind_key: f.bind_key.as_ref().map(|k| k.to_string()),
-                enabled: f.enabled,
-            })
-            .collect();
-
-        let config = SerializableConfig {
+    /// Snapshot all settings as they are stored in config files. This is also
+    /// the source used when exporting a portable preset code.
+    pub(crate) fn to_serializable(&self) -> SerializableConfig {
+        SerializableConfig {
             monitor_id: self.monitor_id.clone(),
-            features,
+            features: self
+                .features
+                .iter()
+                .map(|f| SerializableFeature {
+                    id: f.id,
+                    bind_key: f.bind_key.as_ref().map(|k| k.to_string()),
+                    enabled: f.enabled,
+                })
+                .collect(),
             auto_clicker_delay: self.auto_clicker_delay,
             auto_clicker_method: self.auto_clicker_method,
             auto_clicker_click_count: self.auto_clicker_click_count,
@@ -822,9 +1178,33 @@ impl AppState {
             trust_mode: self.trust_mode,
             allow_duplicate_binds: self.allow_duplicate_binds,
             advanced_options: self.advanced_options,
-            theme: self.theme,
-        };
+            theme: self.theme.clone(),
+            custom_obs_path: self.custom_obs_path.clone(),
+            auto_timer_enabled: self.auto_timer_enabled,
+            timer_sound_enabled: self.timer_sound_enabled,
+            target_time_seconds: self.target_time_seconds,
+            timer_start_delay_ms: self.timer_start_delay_ms,
+            best_time_seconds: self.best_time_seconds,
+            custom_success_sound: self.custom_success_sound.clone(),
+            custom_fail_sound: self.custom_fail_sound.clone(),
+            always_on_top: self.always_on_top,
+            topmost_over_everything: self.topmost_over_everything,
+            overlay_enabled: self.overlay_enabled,
+            overlay_position: self.overlay_position,
+            rodman_flasks_enabled: self.rodman_flasks_enabled,
+            discord_presence_enabled: self.discord_presence_enabled,
+            license_code: self.license_code.clone(),
+            mirror: self.mirror,
+            settings_version: SETTINGS_VERSION,
+        }
+    }
 
+    pub fn save_config(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let config_path = get_config_path();
+        if let Some(parent) = config_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let config = self.to_serializable();
         let json = serde_json::to_string_pretty(&config)?;
         std::fs::write(&config_path, json)?;
         self.synchronize_global_tables();
@@ -841,7 +1221,14 @@ impl AppState {
             return Ok(());
         }
         let json = std::fs::read_to_string(&config_path)?;
-        let config: SerializableConfig = serde_json::from_str(&json)?;
+        let (mut config, legacy_gitflic) = parse_saved_config(&json)?;
+
+        // One-time migration for users upgrading to 26.11.0: opt them into the
+        // new automatic mirror selection. The persisted settings version makes
+        // this run once, so later manual changes are preserved. Configs saved
+        // before GitFlic removal are always fixed and persisted.
+        let migrate_update_mirror = legacy_gitflic || apply_settings_migration(&mut config);
+
         self.monitor_id = config.monitor_id;
         for sf in config.features {
             if let Some(feature) = self.features.iter_mut().find(|f| f.id == sf.id) {
@@ -849,9 +1236,12 @@ impl AppState {
                 feature.enabled = sf.enabled;
             }
         }
-        self.auto_clicker_delay = config.auto_clicker_delay;
+        self.auto_clicker_delay = config.auto_clicker_delay.clamp(
+            crate::worker::AUTO_CLICKER_MIN_DELAY_MS,
+            crate::worker::AUTO_CLICKER_MAX_DELAY_MS,
+        );
         self.auto_clicker_method = config.auto_clicker_method;
-        self.auto_clicker_click_count = config.auto_clicker_click_count;
+        self.auto_clicker_click_count = config.auto_clicker_click_count.clamp(1, 20);
         self.auto_clicker_mode = config.auto_clicker_mode;
         self.auto_clicker_key = config.auto_clicker_key;
         self.position_x = config.position_x;
@@ -861,24 +1251,63 @@ impl AppState {
         self.hacking_y_offset = config.hacking_y_offset;
         self.hacking2_y_offset = config.hacking2_y_offset;
         self.hacking_esc_y_offset = config.hacking_esc_y_offset;
-        self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
+        self.gun_tool_digit = if (1..=3).contains(&config.gun_tool_digit) {
+            config.gun_tool_digit
+        } else {
+            1
+        };
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
         self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
+        self.advanced_options.migrate_legacy_keep_item_delay();
+        self.advanced_options.clamp_to_ui_ranges();
         self.theme = config.theme;
+        self.custom_obs_path = config.custom_obs_path;
+        self.auto_timer_enabled = config.auto_timer_enabled;
+        self.timer_sound_enabled = config.timer_sound_enabled;
+        self.target_time_seconds = config.target_time_seconds.max(1.0);
+        self.timer_start_delay_ms = config.timer_start_delay_ms;
+        self.best_time_seconds = config.best_time_seconds;
+        self.custom_success_sound = config.custom_success_sound;
+        self.custom_fail_sound = config.custom_fail_sound;
+        self.always_on_top = config.always_on_top;
+        self.topmost_over_everything = config.topmost_over_everything;
+        self.overlay_enabled = config.overlay_enabled;
+        self.overlay_position = config.overlay_position;
+        self.rodman_flasks_enabled = config.rodman_flasks_enabled;
+        self.discord_presence_enabled = config.discord_presence_enabled;
+        self.license_code = config.license_code;
+        self.mirror = config.mirror;
+        self.refresh_license();
+        crate::channel::set_current_mirror(self.mirror);
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
         self.synchronize_global_tables();
+
+        if migrate_update_mirror {
+            info!(
+                "Settings migrated to v{}: update mirror set to Auto",
+                env!("CARGO_PKG_VERSION")
+            );
+            if let Err(e) = self.save_config() {
+                warn!("Failed to persist settings migration: {}", e);
+            }
+        }
+
         Ok(())
     }
 
     pub fn refresh_presets(&mut self) {
         let presets_dir = get_presets_dir();
+        self.refresh_presets_in_dir(&presets_dir);
+    }
+
+    fn refresh_presets_in_dir(&mut self, presets_dir: &std::path::Path) {
         let mut list = Vec::new();
-        let _ = std::fs::create_dir_all(&presets_dir);
-        if let Ok(entries) = std::fs::read_dir(&presets_dir) {
+        let _ = std::fs::create_dir_all(presets_dir);
+        if let Ok(entries) = std::fs::read_dir(presets_dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_file()
@@ -901,57 +1330,61 @@ impl AppState {
     }
 
     pub fn save_preset(&self, name: &str) -> Result<String, Box<dyn std::error::Error>> {
-        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
         let presets_dir = get_presets_dir();
-        std::fs::create_dir_all(&presets_dir)?;
-        let path = presets_dir.join(format!("{}.json", clean_name));
-        let features: Vec<SerializableFeature> = self
-            .features
-            .iter()
-            .map(|f| SerializableFeature {
-                id: f.id,
-                bind_key: f.bind_key.as_ref().map(|k| k.to_string()),
-                enabled: f.enabled,
-            })
-            .collect();
+        self.save_preset_to_dir(&presets_dir, name)
+    }
 
-        let config = SerializableConfig {
-            monitor_id: self.monitor_id.clone(),
-            features,
-            auto_clicker_delay: self.auto_clicker_delay,
-            auto_clicker_method: self.auto_clicker_method,
-            auto_clicker_click_count: self.auto_clicker_click_count,
-            auto_clicker_mode: self.auto_clicker_mode,
-            auto_clicker_key: self.auto_clicker_key,
-            position_x: self.position_x,
-            position_y: self.position_y,
-            tips_skip_y_offset: self.tips_skip_y_offset,
-            restart_y_offset: self.restart_y_offset,
-            hacking_y_offset: self.hacking_y_offset,
-            hacking2_y_offset: self.hacking2_y_offset,
-            hacking_esc_y_offset: self.hacking_esc_y_offset,
-            gun_tool_digit: self.gun_tool_digit,
-            double_click_button: self.double_click_button,
-            trust_mode: self.trust_mode,
-            allow_duplicate_binds: self.allow_duplicate_binds,
-            advanced_options: self.advanced_options,
-            theme: self.theme,
-        };
-
-        let json = serde_json::to_string_pretty(&config)?;
-        std::fs::write(&path, json)?;
+    fn save_preset_to_dir(
+        &self,
+        presets_dir: &std::path::Path,
+        name: &str,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
+        std::fs::create_dir_all(presets_dir)?;
+        let mut config = self.to_serializable();
+        // The license is machine-local: never copy it into a preset file that
+        // may be shared, imported elsewhere, or turned into a preset code.
+        config.license_code = None;
+        write_preset_json(presets_dir, &clean_name, &config)?;
         Ok(clean_name)
     }
 
-    pub fn load_preset(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let clean_name = sanitize_preset_name(name).ok_or("Invalid preset name")?;
+    /// Read a selected preset file and encode its portable values as a code.
+    pub fn export_preset_code(&self, name: &str) -> Result<String, Box<dyn std::error::Error>> {
         let presets_dir = get_presets_dir();
-        let path = presets_dir.join(format!("{}.json", clean_name));
-        if !path.exists() {
-            return Err("Preset file does not exist".into());
-        }
-        let json = std::fs::read_to_string(&path)?;
-        let config: SerializableConfig = serde_json::from_str(&json)?;
+        self.export_preset_code_from_dir(&presets_dir, name)
+    }
+
+    fn export_preset_code_from_dir(
+        &self,
+        presets_dir: &std::path::Path,
+        name: &str,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let config = read_preset_config(presets_dir, name)?;
+        let preset = PresetCodeV1::from_config(&config, name);
+        Ok(crate::preset_code::encode_preset(&preset)?)
+    }
+
+    pub fn load_preset(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let presets_dir = get_presets_dir();
+        self.load_preset_from_dir(&presets_dir, name)
+    }
+
+    fn load_preset_from_dir(
+        &mut self,
+        presets_dir: &std::path::Path,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        self.load_preset_from_dir_impl(presets_dir, name, true)
+    }
+
+    fn load_preset_from_dir_impl(
+        &mut self,
+        presets_dir: &std::path::Path,
+        name: &str,
+        persist: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let config = read_preset_config(presets_dir, name)?;
         self.monitor_id = config.monitor_id;
         for sf in config.features {
             if let Some(feature) = self.features.iter_mut().find(|f| f.id == sf.id) {
@@ -959,9 +1392,12 @@ impl AppState {
                 feature.enabled = sf.enabled;
             }
         }
-        self.auto_clicker_delay = config.auto_clicker_delay;
+        self.auto_clicker_delay = config.auto_clicker_delay.clamp(
+            crate::worker::AUTO_CLICKER_MIN_DELAY_MS,
+            crate::worker::AUTO_CLICKER_MAX_DELAY_MS,
+        );
         self.auto_clicker_method = config.auto_clicker_method;
-        self.auto_clicker_click_count = config.auto_clicker_click_count;
+        self.auto_clicker_click_count = config.auto_clicker_click_count.clamp(1, 20);
         self.auto_clicker_mode = config.auto_clicker_mode;
         self.auto_clicker_key = config.auto_clicker_key;
         self.position_x = config.position_x;
@@ -971,17 +1407,48 @@ impl AppState {
         self.hacking_y_offset = config.hacking_y_offset;
         self.hacking2_y_offset = config.hacking2_y_offset;
         self.hacking_esc_y_offset = config.hacking_esc_y_offset;
-        self.gun_tool_digit = config.gun_tool_digit.clamp(1, 3);
+        self.gun_tool_digit = if (1..=3).contains(&config.gun_tool_digit) {
+            config.gun_tool_digit
+        } else {
+            1
+        };
         self.double_click_button = config.double_click_button;
         self.trust_mode = config.trust_mode;
         self.allow_duplicate_binds = config.allow_duplicate_binds;
         self.advanced_options = config.advanced_options;
+        self.advanced_options.clamp_to_ui_ranges();
         self.theme = config.theme;
         GLOBAL_STATE
             .trust_mode
             .store(self.trust_mode, Ordering::SeqCst);
-        let _ = self.save_config();
+        if persist {
+            let _ = self.save_config();
+        }
         Ok(())
+    }
+
+    /// Import a validated portable preset as a new file. The active settings
+    /// are never changed; only the preset list and selection are refreshed.
+    pub fn import_preset_code(
+        &mut self,
+        preset: &PresetCodeV1,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let presets_dir = get_presets_dir();
+        self.import_preset_code_in_dir(&presets_dir, preset)
+    }
+
+    fn import_preset_code_in_dir(
+        &mut self,
+        presets_dir: &std::path::Path,
+        preset: &PresetCodeV1,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        // Re-check here so callers cannot bypass the codec's validation.
+        preset.validate()?;
+        let config = preset.to_serializable_config();
+        let clean_name = write_imported_preset(presets_dir, &config, &preset.name)?;
+        self.refresh_presets_in_dir(presets_dir);
+        self.selected_preset = clean_name.clone();
+        Ok(clean_name)
     }
 
     pub fn delete_preset(&mut self, name: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -1019,6 +1486,20 @@ impl AppState {
                     enabled: false,
                     selecting: false,
                 },
+                Feature {
+                    id: FeatureId::HackingRmbEscMtd,
+                    name: "RMB + Esc mtd".into(),
+                    bind_key: None,
+                    enabled: false,
+                    selecting: false,
+                },
+                Feature {
+                    id: FeatureId::AutoHacking,
+                    name: "Auto Hacking".into(),
+                    bind_key: None,
+                    enabled: false,
+                    selecting: false,
+                },
                 // -- Menu / Navigation --
                 Feature {
                     id: FeatureId::TipsSkip,
@@ -1030,6 +1511,13 @@ impl AppState {
                 Feature {
                     id: FeatureId::Restart,
                     name: "Restart".into(),
+                    bind_key: None,
+                    enabled: false,
+                    selecting: false,
+                },
+                Feature {
+                    id: FeatureId::AutoRestart,
+                    name: "Auto Restart".into(),
                     bind_key: None,
                     enabled: false,
                     selecting: false,
@@ -1066,6 +1554,13 @@ impl AppState {
                 Feature {
                     id: FeatureId::HoldItemBug,
                     name: "Hold Item Bug".into(),
+                    bind_key: None,
+                    enabled: false,
+                    selecting: false,
+                },
+                Feature {
+                    id: FeatureId::SaveItem,
+                    name: "Save Item".into(),
                     bind_key: None,
                     enabled: false,
                     selecting: false,
@@ -1133,7 +1628,7 @@ impl AppState {
             hacking_y_offset: 0,
             hacking2_y_offset: 0,
             hacking_esc_y_offset: 0,
-            gun_tool_digit: 0,
+            gun_tool_digit: 1,
             dev_mode: false,
             presets: Vec::new(),
             selected_preset: String::new(),
@@ -1143,6 +1638,26 @@ impl AppState {
             allow_duplicate_binds: false,
             advanced_options: AdvancedOptions::default(),
             theme: ThemeConfig::default(),
+            custom_obs_path: None,
+            auto_timer_enabled: false,
+            timer_sound_enabled: true,
+            target_time_seconds: 60.0,
+            timer_start_delay_ms: 0,
+            best_time_seconds: None,
+            custom_success_sound: None,
+            custom_fail_sound: None,
+            always_on_top: false,
+            topmost_over_everything: false,
+            overlay_enabled: false,
+            overlay_position: 0,
+            rodman_flasks_enabled: true,
+            discord_presence_enabled: true,
+            mirror: Mirror::default(),
+            license_code: None,
+            license_role: Role::User,
+            license_expires: None,
+            license_invalid: false,
+            hwid: None,
         };
         state.reset_to_defaults();
         if let Err(e) = state.load_config() {
@@ -1220,7 +1735,14 @@ impl AppState {
         self.hacking2_y_offset = -140;
         self.hacking_esc_y_offset = -140;
         self.gun_tool_digit = 1;
-        self.dev_mode = false;
+        self.always_on_top = false;
+        self.topmost_over_everything = false;
+        self.overlay_enabled = false;
+        self.overlay_position = 0;
+        self.rodman_flasks_enabled = true;
+        self.discord_presence_enabled = true;
+        self.mirror = Mirror::default();
+        crate::channel::set_current_mirror(self.mirror);
         self.selected_preset = String::new();
         self.preset_name_input = String::new();
         self.monitor_id = "1".to_string();
@@ -1229,10 +1751,132 @@ impl AppState {
         self.allow_duplicate_binds = false;
         self.advanced_options = AdvancedOptions::default();
         self.theme = ThemeConfig::default();
+        // The license is machine-local rather than a display setting, so the
+        // Default button keeps the stored code and re-derives the role from it.
+        self.license_role = Role::User;
+        self.license_expires = None;
+        self.license_invalid = false;
+        self.refresh_license();
         GLOBAL_STATE.trust_mode.store(true, Ordering::SeqCst);
         self.update_screen_position();
         self.refresh_presets();
         self.synchronize_global_tables();
+    }
+
+    // --- License (offline Ed25519 entitlement) ---
+
+    /// Entitlement currently granted by the stored code.
+    pub fn role(&self) -> Role {
+        self.license_role
+    }
+
+    /// True when the current role is at least `required`.
+    /// Public entitlement API; later features gate on this instead of dev_mode.
+    #[allow(dead_code)]
+    pub fn has_role(&self, required: Role) -> bool {
+        self.role().allows(required)
+    }
+
+    /// Re-verify the stored code against this machine and the clock. Runs at
+    /// load, on apply, on remove and on reset, so a code that expires while the
+    /// app is running is caught on the next load. This is also the only place
+    /// `dev_mode` is derived: it is a function of the license, nothing else.
+    pub fn refresh_license(&mut self) {
+        self.hwid = crate::license::machine_id();
+        self.license_role = Role::User;
+        self.license_expires = None;
+        self.license_invalid = false;
+        if let Some(code) = self.license_code.clone() {
+            let result = match self.hwid.as_ref() {
+                Some(hwid) => crate::license::verified_license(
+                    &code,
+                    &hwid.hash,
+                    crate::license::now_unix(),
+                ),
+                None => Err(crate::license::LicenseError::MachineIdUnavailable),
+            };
+            match result {
+                Ok(payload) => {
+                    self.license_role = payload.role;
+                    self.license_expires = payload.expires;
+                }
+                Err(_) => self.license_invalid = true,
+            }
+        }
+        self.sync_license_dev_mode();
+        // The Discord worker reads this shared slot on its own poll, so a role
+        // change reaches the card even when the window never paints a frame.
+        crate::discord::set_license_tier(self.license_role);
+    }
+
+    /// Verify and remember a pasted code. Returns the granted role. Nothing is
+    /// stored when the code fails verification; the caller saves the config.
+    pub fn apply_license(
+        &mut self,
+        code: &str,
+    ) -> Result<Role, crate::license::LicenseError> {
+        let hwid = crate::license::machine_id()
+            .ok_or(crate::license::LicenseError::MachineIdUnavailable)?;
+        let payload = crate::license::verified_license(
+            code,
+            &hwid.hash,
+            crate::license::now_unix(),
+        )?;
+        self.license_code = Some(code.trim().to_string());
+        self.refresh_license();
+        Ok(payload.role)
+    }
+
+    /// Forget the stored code, then re-derive the role (and `dev_mode`) from
+    /// what is left, which is nothing.
+    pub fn remove_license(&mut self) {
+        self.license_code = None;
+        self.refresh_license();
+    }
+
+    /// One-line status for the License card.
+    pub fn license_status_text(&self) -> String {
+        if self.license_code.is_none() {
+            return Role::User.label().to_string();
+        }
+        if self.license_invalid {
+            return "Invalid or expired license".to_string();
+        }
+        match self.role() {
+            Role::Developer => Role::Developer.label().to_string(),
+            Role::Tester => match self.license_expires {
+                Some(expires) => {
+                    format!("Tester until {}", crate::license::format_utc_date(expires))
+                }
+                None => Role::Tester.label().to_string(),
+            },
+            Role::User => Role::User.label().to_string(),
+        }
+    }
+
+    /// `dev_mode` is not independent state: it is recomputed from the stored
+    /// license every time `refresh_license` runs. A Developer code is the only
+    /// thing that can turn the Developer Tools card on, and any lower role turns
+    /// it off immediately; no session flag can keep it alive.
+    fn sync_license_dev_mode(&mut self) {
+        self.dev_mode = self.license_role == Role::Developer && !self.license_invalid;
+    }
+
+    /// Apply one Gangsta Grip Digit entry. The value is always clamped to the
+    /// normal 1..=3 weapon-slot range and has no other side effect.
+    pub fn set_gun_tool_digit(&mut self, value: u32) {
+        self.gun_tool_digit = value.clamp(1, 3);
+    }
+
+    /// Test hook: install an already-verified payload without a signature, so
+    /// role-dependent state can be tested without the private key.
+    #[cfg(test)]
+    pub(crate) fn install_test_license(&mut self, role: Role, expires: Option<i64>) {
+        self.license_code = Some("test-license".to_string());
+        self.license_role = role;
+        self.license_expires = expires;
+        self.license_invalid = false;
+        self.sync_license_dev_mode();
     }
 
     pub fn synchronize_global_tables(&self) {
@@ -1251,6 +1895,15 @@ impl AppState {
                 }
             }
         }
+
+        crate::hooks::set_mouse_bindings(
+            self.features
+                .iter()
+                .any(|feature| feature.bind_key == Some(BindKey::Mouse4) && feature.enabled),
+            self.features
+                .iter()
+                .any(|feature| feature.bind_key == Some(BindKey::Mouse5) && feature.enabled),
+        );
 
         GLOBAL_STATE
             .autoclicker_delay
@@ -1279,6 +1932,10 @@ impl AppState {
             ),
             Ordering::SeqCst,
         );
+        GLOBAL_STATE.keep_item_repress_ms.store(
+            self.advanced_options.keep_item_repress_ms.clamp(2, 500),
+            Ordering::SeqCst,
+        );
         GLOBAL_STATE.bhop_tap_interval_ms.store(
             self.advanced_options.bhop_tap_interval_ms.max(1),
             Ordering::SeqCst,
@@ -1291,4 +1948,477 @@ impl AppState {
             .focus_cache_ttl_ms
             .store(self.advanced_options.focus_cache_ttl_ms, Ordering::SeqCst);
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        AdvancedOptions, AppState, BindKey, FeatureId, PresetCodeV1, SETTINGS_VERSION,
+        SerializableConfig, SerializableFeature, ThemeConfig, ThemePreset,
+        apply_settings_migration, parse_saved_config,
+    };
+    use crate::channel::Mirror;
+    use crate::license::Role;
+
+    #[test]
+    fn theme_list_puts_from_background_second_and_keeps_the_rest_in_order() {
+        let presets = ThemePreset::all_sorted();
+        assert_eq!(presets.len(), ThemePreset::ALL.len());
+        assert_eq!(presets[0], ThemePreset::Default);
+        assert_eq!(presets[1], ThemePreset::FromBackground);
+        assert_eq!(presets.last(), Some(&ThemePreset::Custom));
+
+        // Everything between keeps the previous alphabetical order.
+        let middle: Vec<String> = presets[2..presets.len() - 1]
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let mut sorted = middle.clone();
+        sorted.sort();
+        assert_eq!(middle, sorted);
+        assert_eq!(middle.len(), 36);
+    }
+
+    #[test]
+    fn generated_palette_is_optional_and_round_trips() {
+        let theme = ThemeConfig::default();
+        let mut saved = serde_json::to_value(&theme).unwrap();
+        // Configs written before this field existed have no palette at all.
+        saved.as_object_mut().unwrap().remove("generated_palette");
+        let old: ThemeConfig = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            old.generated_palette,
+            crate::bg_theme::ThemePalette::DEFAULT
+        );
+
+        let mut generated = ThemeConfig::default();
+        generated.generated_palette.accent = [0x7a, 0x9b, 0xc4];
+        generated.generated_palette.background = [0x11, 0x14, 0x18];
+        let raw = serde_json::to_string(&generated).unwrap();
+        let back: ThemeConfig = serde_json::from_str(&raw).unwrap();
+        assert_eq!(back.generated_palette, generated.generated_palette);
+        assert_ne!(
+            back.generated_palette,
+            crate::bg_theme::ThemePalette::DEFAULT
+        );
+    }
+
+    #[test]
+    fn migrates_old_config_to_auto_only_once() {
+        let mut config: SerializableConfig = serde_json::from_str(
+            r#"{
+                "monitor_id": "1",
+                "features": [],
+                "auto_clicker_delay": 10,
+                "auto_clicker_method": "SendInput",
+                "position_x": 0,
+                "position_y": 0,
+                "mirror": "GitLab"
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.settings_version, 0);
+        assert!(apply_settings_migration(&mut config));
+        assert_eq!(config.mirror, Mirror::Auto);
+        assert_eq!(config.settings_version, SETTINGS_VERSION);
+
+        // A later launch must not overwrite a manual mirror choice.
+        config.mirror = Mirror::Codeberg;
+        assert!(!apply_settings_migration(&mut config));
+        assert_eq!(config.mirror, Mirror::Codeberg);
+    }
+
+    #[test]
+    fn loads_legacy_gitflic_config_as_auto() {
+        let (config, migrated) = parse_saved_config(
+            r#"{
+                "monitor_id": "legacy-config",
+                "features": [],
+                "auto_clicker_delay": 42,
+                "auto_clicker_method": "SendInput",
+                "position_x": 321,
+                "position_y": -12,
+                "target_time_seconds": 45.5,
+                "mirror": "GitFlic",
+                "settings_version": 1
+            }"#,
+        )
+        .unwrap();
+
+        assert!(migrated);
+        assert_eq!(config.mirror, Mirror::Auto);
+        assert_eq!(config.monitor_id, "legacy-config");
+        assert_eq!(config.auto_clicker_delay, 42);
+        assert_eq!(config.position_x, 321);
+        assert_eq!(config.position_y, -12);
+        assert_eq!(config.target_time_seconds, 45.5);
+        assert_eq!(config.settings_version, 1);
+    }
+
+    #[test]
+    fn loaded_options_are_limited_to_ui_ranges() {
+        let mut options = AdvancedOptions {
+            hacking_postmessage_count: u32::MAX,
+            double_click_count: 0,
+            bhop_tap_interval_ms: 0,
+            poll_interval_ms: u64::MAX,
+            fast_loadout_wheel_delta: i32::MAX,
+            ..AdvancedOptions::default()
+        };
+
+        options.clamp_to_ui_ranges();
+
+        assert_eq!(options.hacking_postmessage_count, 500);
+        assert_eq!(options.double_click_count, 2);
+        assert_eq!(options.bhop_tap_interval_ms, 1);
+        assert_eq!(options.poll_interval_ms, 100);
+        assert_eq!(options.fast_loadout_wheel_delta, 960);
+    }
+
+    #[test]
+    fn test_auto_features() {
+        use super::*;
+        let mut state = AppState::new();
+        for f in &mut state.features {
+            f.enabled = false;
+            f.bind_key = None;
+        }
+
+        let auto_restart = state
+            .features
+            .iter()
+            .find(|f| f.id == FeatureId::AutoRestart);
+        assert!(
+            auto_restart.is_some(),
+            "Auto Restart must be present in AppState features"
+        );
+        let auto_restart = auto_restart.unwrap();
+        assert_eq!(auto_restart.name, "Auto Restart");
+        assert_eq!(auto_restart.enabled, false);
+        assert_eq!(auto_restart.bind_key, None);
+
+        let auto_hack = state
+            .features
+            .iter()
+            .find(|f| f.id == FeatureId::AutoHacking);
+        assert!(
+            auto_hack.is_some(),
+            "Auto Hacking must be present in AppState features"
+        );
+        let auto_hack = auto_hack.unwrap();
+        assert_eq!(auto_hack.name, "Auto Hacking");
+        assert_eq!(auto_hack.enabled, false);
+        assert_eq!(auto_hack.bind_key, None);
+
+        let rmb_esc = state
+            .features
+            .iter()
+            .find(|f| f.id == FeatureId::HackingRmbEscMtd);
+        assert!(
+            rmb_esc.is_some(),
+            "RMB + Esc mtd must be present in AppState features"
+        );
+        let rmb_esc = rmb_esc.unwrap();
+        assert_eq!(rmb_esc.name, "RMB + Esc mtd");
+        assert_eq!(rmb_esc.enabled, false);
+        assert_eq!(rmb_esc.bind_key, None);
+
+        let mut state = state;
+        if let Some(f) = state
+            .features
+            .iter_mut()
+            .find(|f| f.id == FeatureId::AutoRestart)
+        {
+            f.enabled = true;
+        }
+        if let Some(f) = state
+            .features
+            .iter_mut()
+            .find(|f| f.id == FeatureId::AutoHacking)
+        {
+            f.enabled = true;
+        }
+        if let Some(f) = state
+            .features
+            .iter_mut()
+            .find(|f| f.id == FeatureId::HackingRmbEscMtd)
+        {
+            f.enabled = true;
+        }
+        state.synchronize_global_tables();
+        assert!(
+            GLOBAL_STATE.feature_enabled[FeatureId::AutoRestart as usize].load(Ordering::SeqCst)
+        );
+        assert!(
+            GLOBAL_STATE.feature_enabled[FeatureId::AutoHacking as usize].load(Ordering::SeqCst)
+        );
+        assert!(
+            GLOBAL_STATE.feature_enabled[FeatureId::HackingRmbEscMtd as usize]
+                .load(Ordering::SeqCst)
+        );
+    }
+
+    struct TempPresets {
+        path: std::path::PathBuf,
+    }
+
+    impl TempPresets {
+        fn new(label: &str) -> Self {
+            use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+            use std::time::{SystemTime, UNIX_EPOCH};
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "nztool_preset_test_{}_{}_{}_{}",
+                label,
+                std::process::id(),
+                stamp,
+                NEXT.fetch_add(1, AtomicOrdering::Relaxed)
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self { path }
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempPresets {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn json_files(path: &std::path::Path) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(path)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect()
+    }
+
+    fn sample_import_preset() -> PresetCodeV1 {
+        let mut config = SerializableConfig::default();
+        config.features = FeatureId::ALL
+            .iter()
+            .map(|id| SerializableFeature {
+                id: *id,
+                bind_key: if *id == FeatureId::Restart {
+                    Some("F1".to_string())
+                } else {
+                    None
+                },
+                enabled: *id == FeatureId::Restart,
+            })
+            .collect();
+        config.auto_clicker_delay = 11;
+        config.position_x = 654;
+        config.position_y = -321;
+        config.advanced_options.keep_item_repress_ms = 50;
+        config.theme.preset = ThemePreset::Gruvbox;
+        config.theme.background_image_path = "C:/sender/background.png".to_string();
+        PresetCodeV1::from_config(&config, "My Preset")
+    }
+
+    #[test]
+    fn importing_same_code_twice_creates_two_presets_without_overwriting() {
+        let temp = TempPresets::new("twice");
+        let mut state = AppState::new();
+        let before = state.to_serializable();
+        let payload = sample_import_preset();
+
+        let first = state
+            .import_preset_code_in_dir(temp.path(), &payload)
+            .unwrap();
+        assert_eq!(first, "My Preset");
+        let first_json = std::fs::read_to_string(temp.path().join("My Preset.json")).unwrap();
+        assert_eq!(state.to_serializable(), before);
+
+        let second = state
+            .import_preset_code_in_dir(temp.path(), &payload)
+            .unwrap();
+        assert_eq!(second, "My Preset (2)");
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("My Preset.json")).unwrap(),
+            first_json
+        );
+        assert_eq!(state.to_serializable(), before);
+        assert_eq!(state.selected_preset, "My Preset (2)");
+        assert_eq!(
+            state.presets,
+            vec!["My Preset".to_string(), "My Preset (2)".to_string()]
+        );
+        assert_eq!(json_files(temp.path()).len(), 2);
+
+        let reexported = state
+            .export_preset_code_from_dir(temp.path(), &second)
+            .unwrap();
+        assert_eq!(
+            crate::preset_code::decode_preset(&reexported).unwrap().name,
+            "My Preset (2)"
+        );
+    }
+
+    #[test]
+    fn imported_name_skips_an_existing_file() {
+        let temp = TempPresets::new("skip");
+        let sentinel = "do not overwrite";
+        std::fs::write(temp.path().join("My Preset.json"), sentinel).unwrap();
+        let mut state = AppState::new();
+        let name = state
+            .import_preset_code_in_dir(temp.path(), &sample_import_preset())
+            .unwrap();
+        assert_eq!(name, "My Preset (2)");
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("My Preset.json")).unwrap(),
+            sentinel
+        );
+    }
+
+    #[test]
+    fn failed_import_creates_no_preset() {
+        let temp = TempPresets::new("failed");
+        let mut state = AppState::new();
+        let before = state.to_serializable();
+        let presets_before = state.presets.clone();
+        let selected_before = state.selected_preset.clone();
+        let mut payload = sample_import_preset();
+        payload.features[1] = payload.features[0].clone();
+
+        let error = state
+            .import_preset_code_in_dir(temp.path(), &payload)
+            .unwrap_err();
+        assert!(error.to_string().contains("duplicate feature"));
+        assert!(json_files(temp.path()).is_empty());
+        assert_eq!(state.to_serializable(), before);
+        assert_eq!(state.presets, presets_before);
+        assert_eq!(state.selected_preset, selected_before);
+    }
+
+    #[test]
+    fn imported_preset_loads_with_existing_load() {
+        let temp = TempPresets::new("load");
+        let mut writer = AppState::new();
+        let mut payload = sample_import_preset();
+        payload.auto_clicker_delay = 13;
+        payload.position_x = 777;
+        payload.theme.preset = ThemePreset::Gruvbox;
+        let name = writer
+            .import_preset_code_in_dir(temp.path(), &payload)
+            .unwrap();
+
+        let mut loader = AppState::new();
+        loader
+            .load_preset_from_dir_impl(temp.path(), &name, false)
+            .unwrap();
+        assert_eq!(loader.auto_clicker_delay, 13);
+        assert_eq!(loader.position_x, 777);
+        assert_eq!(loader.advanced_options.keep_item_repress_ms, 50);
+        assert_eq!(loader.theme.preset, ThemePreset::Gruvbox);
+        assert_eq!(loader.theme.background_image_path, "");
+        let restart = loader
+            .features
+            .iter()
+            .find(|feature| feature.id == FeatureId::Restart)
+            .unwrap();
+        assert!(restart.enabled);
+        assert_eq!(restart.bind_key, BindKey::from_string("F1"));
+    }
+
+    #[test]
+    fn file_presets_and_export_still_work() {
+        let temp = TempPresets::new("file");
+        let mut state = AppState::new();
+        state.auto_clicker_delay = 17;
+        state.position_x = 321;
+        if let Some(feature) = state
+            .features
+            .iter_mut()
+            .find(|feature| feature.id == FeatureId::Restart)
+        {
+            feature.bind_key = BindKey::from_string("F1");
+            feature.enabled = true;
+        }
+        let name = state
+            .save_preset_to_dir(temp.path(), "File preset")
+            .unwrap();
+        assert!(temp.path().join("File preset.json").exists());
+
+        let code = state
+            .export_preset_code_from_dir(temp.path(), &name)
+            .unwrap();
+        assert!(code.starts_with(crate::preset_code::CODE_PREFIX));
+        let decoded = crate::preset_code::decode_preset(&code).unwrap();
+        assert_eq!(decoded.name, "File preset");
+        assert_eq!(decoded.auto_clicker_delay, 17);
+        assert_eq!(decoded.position_x, 321);
+
+        let mut loader = AppState::new();
+        loader
+            .load_preset_from_dir_impl(temp.path(), &name, false)
+            .unwrap();
+        assert_eq!(loader.auto_clicker_delay, 17);
+        assert_eq!(loader.position_x, 321);
+        let restart = loader
+            .features
+            .iter()
+            .find(|feature| feature.id == FeatureId::Restart)
+            .unwrap();
+        assert!(restart.enabled);
+        assert_eq!(restart.bind_key, BindKey::from_string("F1"));
+    }
+
+    #[test]
+    fn digit_entry_never_enables_developer_mode() {
+        let mut state = AppState::new();
+        state.license_code = None;
+        state.license_role = Role::User;
+        state.license_expires = None;
+        state.license_invalid = false;
+        state.dev_mode = false;
+
+        // Every value, including the old 1344 backdoor, only clamps to 1..=3.
+        for digit in [0u32, 1, 2, 3, 4, 13, 134, 1343, 1344, 1345, 999_999] {
+            state.set_gun_tool_digit(digit);
+            assert!(
+                (1..=3).contains(&state.gun_tool_digit),
+                "digit {digit} was not clamped to 1..=3"
+            );
+            assert!(!state.dev_mode, "digit {digit} enabled dev_mode");
+        }
+
+        // Only a Developer license turns the Developer Tools flag on.
+        state.install_test_license(Role::Developer, None);
+        assert!(state.dev_mode, "a Developer license must enable dev_mode");
+        for digit in [1u32, 3, 1344] {
+            state.set_gun_tool_digit(digit);
+            assert!(
+                state.dev_mode,
+                "digit {digit} disabled the Developer license flag"
+            );
+        }
+
+        // A lower role never turns it on.
+        state.install_test_license(Role::Tester, Some(4_000_000_000));
+        assert!(!state.dev_mode, "a Tester license must not enable dev_mode");
+
+        // Removing the Developer license turns it back off.
+        state.install_test_license(Role::Developer, None);
+        assert!(state.dev_mode);
+        state.remove_license();
+        assert!(!state.dev_mode, "removing the license must disable dev_mode");
+        assert_eq!(state.role(), Role::User);
+        assert!(state.license_code.is_none());
+    }
+
 }
