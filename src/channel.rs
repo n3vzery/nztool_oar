@@ -55,7 +55,7 @@ impl Mirror {
             // canonical fallback for static links.
             Mirror::Auto | Mirror::GitLab => "https://gitlab.com/n3vzery",
             Mirror::Codeberg => "https://codeberg.org/nevzery",
-            Mirror::GitHub => "https://github.com/sambukuper",
+            Mirror::GitHub => "https://github.com/n3vzery",
         }
     }
 
@@ -63,7 +63,7 @@ impl Mirror {
         match self {
             Mirror::Auto | Mirror::GitLab => "https://gitlab.com/n3vzery/nztool_oar",
             Mirror::Codeberg => "https://codeberg.org/nevzery/nztool_oar",
-            Mirror::GitHub => "https://github.com/sambukuper/nztool_oar",
+            Mirror::GitHub => "https://github.com/n3vzery/nztool_oar",
         }
     }
 
@@ -71,7 +71,7 @@ impl Mirror {
         match self {
             Mirror::Auto | Mirror::GitLab => "https://gitlab.com/n3vzery/nztool_oar/-/releases",
             Mirror::Codeberg => "https://codeberg.org/nevzery/nztool_oar/releases",
-            Mirror::GitHub => "https://github.com/sambukuper/nztool_oar/releases",
+            Mirror::GitHub => "https://github.com/n3vzery/nztool_oar/releases",
         }
     }
 
@@ -84,7 +84,7 @@ impl Mirror {
                 "https://codeberg.org/api/v1/repos/nevzery/nztool_oar/releases?limit=1"
             }
             Mirror::GitHub => {
-                "https://api.github.com/repos/sambukuper/nztool_oar/releases?per_page=1"
+                "https://api.github.com/repos/n3vzery/nztool_oar/releases?per_page=1"
             }
         }
     }
@@ -98,7 +98,7 @@ impl Mirror {
                 format!("https://codeberg.org/nevzery/nztool_oar/releases/tag/{tag}")
             }
             Mirror::GitHub => {
-                format!("https://github.com/sambukuper/nztool_oar/releases/tag/{tag}")
+                format!("https://github.com/n3vzery/nztool_oar/releases/tag/{tag}")
             }
         }
     }

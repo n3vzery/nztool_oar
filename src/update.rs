@@ -1042,23 +1042,23 @@ mod tests {
 
     #[test]
     fn parses_github_list() {
-        let j = r#"[{"tag_name":"v26.12.0","body":"notes","html_url":"https://github.com/sambukuper/nztool_oar/releases/tag/v26.12.0","assets":[{"name":"nztool_oar.exe","browser_download_url":"https://github.com/sambukuper/nztool_oar/releases/download/v26.12.0/nztool_oar.exe"},{"name":"nztool_oar.exe.sha256","browser_download_url":"https://github.com/sambukuper/nztool_oar/releases/download/v26.12.0/nztool_oar.exe.sha256"}]}]"#;
+        let j = r#"[{"tag_name":"v26.12.0","body":"notes","html_url":"https://github.com/n3vzery/nztool_oar/releases/tag/v26.12.0","assets":[{"name":"nztool_oar.exe","browser_download_url":"https://github.com/n3vzery/nztool_oar/releases/download/v26.12.0/nztool_oar.exe"},{"name":"nztool_oar.exe.sha256","browser_download_url":"https://github.com/n3vzery/nztool_oar/releases/download/v26.12.0/nztool_oar.exe.sha256"}]}]"#;
         let r = parse_latest_release("github", j).unwrap();
         assert_eq!(r.tag_name, "v26.12.0");
         assert_eq!(
             r.html_url.as_deref(),
-            Some("https://github.com/sambukuper/nztool_oar/releases/tag/v26.12.0")
+            Some("https://github.com/n3vzery/nztool_oar/releases/tag/v26.12.0")
         );
         assert_eq!(
             r.download_url.as_deref(),
             Some(
-                "https://github.com/sambukuper/nztool_oar/releases/download/v26.12.0/nztool_oar.exe"
+                "https://github.com/n3vzery/nztool_oar/releases/download/v26.12.0/nztool_oar.exe"
             )
         );
         assert_eq!(
             r.sha256_url.as_deref(),
             Some(
-                "https://github.com/sambukuper/nztool_oar/releases/download/v26.12.0/nztool_oar.exe.sha256"
+                "https://github.com/n3vzery/nztool_oar/releases/download/v26.12.0/nztool_oar.exe.sha256"
             )
         );
     }
@@ -1133,7 +1133,7 @@ mod tests {
         assert!(super::is_allowed_download_url(&same_host));
 
         let proto_rel_evil = super::resolve_redirect_url(
-            "https://github.com/sambukuper/nztool_oar/releases/download/v26.12.0/nztool_oar.exe",
+            "https://github.com/n3vzery/nztool_oar/releases/download/v26.12.0/nztool_oar.exe",
             "//evil.com/nztool_oar.exe",
         );
         assert_eq!(proto_rel_evil, "https://evil.com/nztool_oar.exe");
@@ -1157,7 +1157,7 @@ mod tests {
             ),
             (
                 "github",
-                "https://api.github.com/repos/sambukuper/nztool_oar/releases?per_page=1",
+                "https://api.github.com/repos/n3vzery/nztool_oar/releases?per_page=1",
             ),
         ];
 

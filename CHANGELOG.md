@@ -2,6 +2,14 @@
 
 All notable changes to nztool_oar are documented here.
 
+## Unreleased
+
+### Changed
+
+- Updates: the GitHub update mirror moved from `sambukuper/nztool_oar` to `n3vzery/nztool_oar`. Builds from this commit check the new address; already released builds keep checking the old one until they update through GitLab or Codeberg.
+
+---
+
 ## v26.12.1
 
 ### Security
